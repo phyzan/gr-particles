@@ -1,0 +1,3 @@
+[submodule "external/odecraft"]
+	path = external/odecraft
+	url = https://github.com/phyzan/odecraft
