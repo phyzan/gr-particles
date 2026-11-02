@@ -1,10 +1,18 @@
 #pragma once
 
-
+#include <algorithm>
+#include <array>
+#include <bit>
 #include <fstream>
+#include <limits>
+#include <numbers>
 #include <regex>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
-#include "../Octree.hpp"
+#include <interp/Octree.hpp>
 
 
 
@@ -77,19 +85,17 @@ class BhacGridLoader : public Grid{
 public:
     // datfile: BHAC snapshot (.dat). parfile: the amrvac.par of the same run, which holds what the
     // .dat does not store: base resolution, domain, geometry and variable names.
-    BhacGridLoader(const std::string& datfile, const std::string& parfile) : BhacGridLoader(datfile, parfile, {}, {}) {}
+    BhacGridLoader(const std::string& datfile, const std::string& parfile) : BhacGridLoader(datfile, parfile, {}) {}
 
     double time() const {
         return time_;
     }
 
 protected:
-    // Derived classes can pass extra variables (e.g. {"p", "rho"})
-    // Which will be appended in the related (name -> int) and (int -> name) maps
-    // and will allocate extra space in the 4-th index of the 5d data,
-    // which the derived class must fill out.
+    // Derived classes can pass extra fields (e.g. {{"p", {0, 0, 0}}}). They are added after the file's
+    // fields, to the group of their topology, and the derived class must fill them out (they start as NaN).
     BhacGridLoader(const std::string& datfile, const std::string& parfile,
-                   const std::vector<std::string>& extra_vars, const std::vector<std::string>& extra_svars) {
+                   const std::vector<FieldId>& extra_fields) {
         if (!datfile.ends_with(".dat")){
             throw std::runtime_error("Expected .dat file from BHAC output");
         }
@@ -107,9 +113,10 @@ protected:
             x_low[d] = scale * par.real("xprobmin" + n);
             x_high[d] = scale * par.real("xprobmax" + n);
         }
-        std::istringstream wnames(par.str("wnames"));
-        for (std::string name; wnames >> name;){
-            var_names.push_back(name);
+        std::vector<std::string> wnames; // the file's cell-centred variables, in file order
+        std::istringstream wnames_list(par.str("wnames"));
+        for (std::string name; wnames_list >> name;){
+            wnames.push_back(name);
         }
 
         // ---------- trailer: [nx(3) | eqpar(npar) | nleafs levmax ndim ndir nw nws npar it | t] ----------
@@ -122,11 +129,11 @@ protected:
         file.seekg(-40, std::ios::end);
         const auto [nleafs, levmax, ndim, ndir, nw, nws, npar, it] = detail::read_raw<std::array<int, 8>>(file);
         time_ = detail::read_raw<double>(file);
-        if (!file || ndim != 3 || ndir != 3 || nleafs < 1 || levmax < 1 || nws < 0 || npar < 0){
+        if (!file || ndim != 3 || ndir != 3 || nleafs < 1 || levmax < 1 || nw < 1 || (nws != 0 && nws != 3) || npar < 0){ // nws = 3 with staggered B
             throw std::runtime_error(datfile + " is not a valid 3D BHAC snapshot");
         }
-        if (nw != static_cast<int>(var_names.size())){
-            throw std::runtime_error(datfile + " has nw = " + std::to_string(nw) + ", but wnames in " + parfile + " lists " + std::to_string(var_names.size()));
+        if (nw != static_cast<int>(wnames.size())){
+            throw std::runtime_error(datfile + " has nw = " + std::to_string(nw) + ", but wnames in " + parfile + " lists " + std::to_string(wnames.size()));
         }
 
         const size_t trailer = 40 + 4 * 3 + 8 * static_cast<size_t>(npar);
@@ -181,23 +188,48 @@ protected:
             throw std::runtime_error("Forest of " + datfile + " does not match its header");
         }
 
-        // ---------- variables: file variables first, then the extra ones ----------
-        for (int s = 1; s <= nws; ++s){
-            svar_names.push_back("bs" + std::to_string(s)); // BHAC's staggered indices bs1_, bs2_, bs3_
+        // ---------- fields, grouped by topology ----------
+        // Groups are created in order of first appearance, so data[0] starts with the file's
+        // cell-centred fields (in file order) and data[1 + s] with bs(s+1)
+        for (const std::string& name : wnames){
+            add_field(name, {0, 0, 0});
         }
-        var_names.insert(var_names.end(), extra_vars.begin(), extra_vars.end());
-        svar_names.insert(svar_names.end(), extra_svars.begin(), extra_svars.end());
-        index_names(var_names, var_idx);
-        index_names(svar_names, svar_idx);
+        for (int s = 0; s < nws; ++s){
+            IndexType topology{0, 0, 0};
+            topology[s] = 1; // bs(s+1) sits on the faces normal to direction s
+            add_field("bs" + std::to_string(s + 1), topology); // BHAC's staggered indices bs1_, bs2_, bs3_
+        }
+        for (const FieldId& field : extra_fields){
+            add_field(field.name, field.topology);
+        }
+        size_t nfields = 0;
+        for (TopologicalGroup& group : data){
+            const IndexType& t = group.topology;
+            group.values.resize(nx[0] + t[0], nx[1] + t[1], nx[2] + t[2], group.names.size(), leaves.size());
+            std::fill_n(group.values.data(), group.values.size(), std::numeric_limits<double>::quiet_NaN()); // extra fields stay NaN until filled
+            nfields += group.names.size();
+        }
+        nvars = nfields;
 
         // ---------- leaf blocks, in file order: [cells (nx, nw)][faces (nx+1, nws)] ----------
-        data.resize(nx[0], nx[1], nx[2], var_names.size(), leaves.size());
-        sdata.resize(nx[0] + 1, nx[1] + 1, nx[2] + 1, svar_names.size(), leaves.size());
+        // The cells are read straight into data[0]. BHAC pads each face array to (nx+1)^3, with an unused
+        // index 0 in its cell-centred directions (cell c is stored at c + 1), so the faces are copied over.
+        std::vector<double> faces(nfaces * nws);
+        const ndspan::View<double, ndspan::Layout::F, 0, 0, 0, 0> ws(faces.data(), nx[0] + 1, nx[1] + 1, nx[2] + 1, nws);
         file.seekg(0);
         for (int b = 0; b < nleafs; ++b){
-            detail::read_raw(file, data.ptr(0, 0, 0, 0, b), ncells * nw);
-            if (nws > 0){
-                detail::read_raw(file, sdata.ptr(0, 0, 0, 0, b), nfaces * nws);
+            detail::read_raw(file, data[0].values.ptr(0, 0, 0, 0, b), ncells * nw);
+            detail::read_raw(file, faces.data(), faces.size());
+            for (int s = 0; s < nws; ++s){
+                const IndexType& t = data[1 + s].topology;
+                FArray5D<double>& bs = data[1 + s].values;
+                for (int k = 0; k < nx[2] + t[2]; ++k){
+                    for (int j = 0; j < nx[1] + t[1]; ++j){
+                        for (int i = 0; i < nx[0] + t[0]; ++i){
+                            bs(i, j, k, 0, b) = ws(i + 1 - t[0], j + 1 - t[1], k + 1 - t[2], s);
+                        }
+                    }
+                }
             }
         }
         if (!file){
@@ -218,7 +250,7 @@ private:
                 xmin[d] = x_low[d] + idx[d] * nx[d] * dx.at(lvl)[d];
             }
             nodes[n].leaf = static_cast<int>(leaves.size());
-            leaves.push_back({lvl, idx, xmin});
+            leaves.push_back({.amr_lvl=lvl, .block_idx=idx, .xmin=xmin});
         } else {
             for (int c = 0; c < 8; ++c){ // c = ic1 + 2*ic2 + 4*ic3
                 nodes[n].child[c] = build_subtree(is_leaf, next, lvl + 1, {2 * idx[0] + (c & 1), 2 * idx[1] + ((c >> 1) & 1), 2 * idx[2] + (c >> 2)});
@@ -227,12 +259,25 @@ private:
         return static_cast<int>(n);
     }
 
-    static void index_names(const std::vector<std::string>& names, std::unordered_map<std::string, int>& idx){
-        for (int i = 0; i < static_cast<int>(names.size()); ++i){
-            if (!idx.emplace(names[i], i).second){
-                throw std::runtime_error("Duplicate variable name '" + names[i] + "'");
-            }
+    // Adds a field to the group of its topology (creating the group if needed), with the next global index
+    void add_field(const std::string& name, const IndexType& topology){
+        if (std::ranges::any_of(topology, [](int t){ return t != 0 && t != 1; })){
+            throw std::runtime_error("Topology of '" + name + "' must be 0 (cell-centred) or 1 (face-centred) in each direction");
         }
+        int glob_idx = 0; // number of fields added so far
+        for (const TopologicalGroup& g : data){
+            if (std::ranges::find(g.names, name) != g.names.end()){
+                throw std::runtime_error("Duplicate field name '" + name + "'");
+            }
+            glob_idx += static_cast<int>(g.names.size());
+        }
+        auto group = std::ranges::find(data, topology, &TopologicalGroup::topology);
+        if (group == data.end()){
+            group = data.emplace(data.end());
+            group->topology = topology;
+        }
+        group->names.push_back(name);
+        group->glob_idx.push_back(glob_idx);
     }
 
 };
