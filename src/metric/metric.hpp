@@ -3,6 +3,7 @@
 
 #include <utils.hpp>
 #include "linalg.hpp"
+#include "xdiff/dual/dual_decls.hpp"
 
 namespace grel{
 
@@ -84,7 +85,9 @@ public:
     static void fill_jac(CArray2D<T, N, N>& jac, const NewCoordSys<T>& xprime){
         CoordSys<Dual<T, N>> x;
         NewCoordSys<Dual<T, N>> xp;
-        const SeedVec<T, N> seeds(xprime.coords.data());
+        Array<T, N> coords(xprime.coords.data());
+        const SeedVec<T, N> seeds = xdiff::make_seeds<T, SD<T, N>, 1>(coords);
+
         for (size_t i = 0; i < N; ++i){
             xp.coords[i] = seeds[i];
         }
@@ -92,7 +95,7 @@ public:
 
         for (size_t i = 0; i < N; ++i){
             for (size_t j = 0; j < N; ++j){
-                jac(i, j) = x.coords[i].get_diff_wrt(j);
+                jac(i, j) = x.coords[i].grad()[j];
             }
         }
     }
@@ -102,7 +105,9 @@ public:
     static void fill_jac_prime(CArray2D<T, N, N>& jac, const CoordSys<T>& x){
         NewCoordSys<Dual<T, N>> xprime;
         CoordSys<Dual<T, N>> y;
-        const SeedVec<T, N> seeds(x.coords.data());
+        Array<T, N> coords(x.coords.data());
+        SeedVec<T, N> seeds = xdiff::make_seeds<T, SD<T, N>, 1>(coords);
+
         for (size_t i = 0; i < N; ++i){
             y.coords[i] = seeds[i];
         }
@@ -110,7 +115,7 @@ public:
 
         for (size_t i = 0; i < N; ++i){
             for (size_t j = 0; j < N; ++j){
-                jac(i, j) = xprime.coords[i].get_diff_wrt(j);
+                jac(i, j) = xprime.coords[i].grad()[j];
             }
         }
     }
@@ -172,7 +177,7 @@ public:
         Transform::fill_jac(jac, xprime);
 
         out.fill(0);
-       xdiff::tools::for_each([&](size_t mu, size_t nu, size_t a, size_t b){
+       ndspan::for_each([&](size_t mu, size_t nu, size_t a, size_t b){
             out(mu, nu) += jac(a, mu) * g_cov(a, b) * jac(b, nu);
        }, N, N, N, N);
     }
