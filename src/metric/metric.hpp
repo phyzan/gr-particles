@@ -177,7 +177,7 @@ public:
         Transform::fill_jac(jac, xprime);
 
         out.fill(0);
-       ndspan::for_each([&](size_t mu, size_t nu, size_t a, size_t b){
+        ndspan::for_each([&](size_t mu, size_t nu, size_t a, size_t b){
             out(mu, nu) += jac(a, mu) * g_cov(a, b) * jac(b, nu);
        }, N, N, N, N);
     }
