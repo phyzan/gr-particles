@@ -1,6 +1,7 @@
 #pragma once
 
-#include "metric.hpp"
+#include "coords.hpp"
+
 
 namespace grel{
 

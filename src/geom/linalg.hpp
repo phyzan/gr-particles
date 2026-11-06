@@ -5,11 +5,30 @@ Linear algebra module, for matrices of small, trivially copyable/constructible m
 */
 
 
+#include <cstddef>
 #include <limits>
 #include <utility>
-#include <utils.hpp>
+#include "../utils.hpp"
+#include "ndspan/core/arrays.hpp"
 
-namespace linalg_detail{
+
+namespace grel{
+
+
+template<typename T, size_t Rank, size_t NDIM>
+using CTensor = ndspan::CArrayND<T, Rank, NDIM>;
+
+template<typename T, size_t Rank, size_t NDIM>
+using FTensor = ndspan::FArrayND<T, Rank, NDIM>;
+
+} // namespace grel
+
+namespace grel::linalg{
+
+template<size_t N>
+int levi_civita(std::array<size_t, N> idx);
+
+namespace detail{
 
 // In-place LU decomposition with partial pivoting of a row-major N x N matrix: P*A = L*U.
 // L is unit lower triangular (stored below the diagonal), U is upper triangular (diagonal and above).
@@ -100,7 +119,15 @@ T det_rowmajor(const T* mat){
     return det;
 }
 
-} // namespace linalg_detail
+template<typename T, size_t Rank, size_t NDIM, size_t... Is>
+void fill_levi_civita_impl(FTensor<T, Rank, NDIM>& out, std::index_sequence<Is...>){
+    
+    for_each<Fastest::Left>([&](const auto... i){
+        out(i...) = levi_civita(std::array<size_t, Rank>{i...});
+    }, (Is*0UL + NDIM)...);
+}
+
+} // namespace grel::linalg::detail
 
 /*
 The column-major buffer of a matrix A is the row-major buffer of A^T. Since inv(A^T) = inv(A)^T
@@ -110,24 +137,54 @@ and det(A^T) = det(A), the F-layout overloads reuse the row-major routines on th
 template<typename T, size_t N>
 void invert_mat(CArray2D<T, N, N>& out, const CArray2D<T, N, N>& mat){
     static_assert(N > 0, "invert_mat requires a compile-time matrix size");
-    linalg_detail::invert_rowmajor<T, N>(out.data(), mat.data());
+    detail::invert_rowmajor<T, N>(out.data(), mat.data());
 }
 
 template<typename T, size_t N>
 void invert_mat(FArray2D<T, N, N>& out, const FArray2D<T, N, N>& mat){
     static_assert(N > 0, "invert_mat requires a compile-time matrix size");
-    linalg_detail::invert_rowmajor<T, N>(out.data(), mat.data());
+    detail::invert_rowmajor<T, N>(out.data(), mat.data());
 }
 
 
 template<typename T, size_t N>
 T detLU(const CArray2D<T, N, N>& mat){
     static_assert(N > 0, "detLU requires a compile-time matrix size");
-    return linalg_detail::det_rowmajor<T, N>(mat.data());
+    return detail::det_rowmajor<T, N>(mat.data());
 }
 
 template<typename T, size_t N>
 T detLU( const FArray2D<T, N, N>& mat){
     static_assert(N > 0, "detLU requires a compile-time matrix size");
-    return linalg_detail::det_rowmajor<T, N>(mat.data());
+    return detail::det_rowmajor<T, N>(mat.data());
 }
+
+
+template<size_t N>
+int levi_civita(const std::array<size_t, N> idx){
+    // For all i in idx: 0 <= i < N
+    int inversions = 0;
+
+    // Check for repeated indices
+    for (int i = 0; i < N; ++i) {
+        for (int j = i + 1; j < N; ++j) {
+            if (idx[i] == idx[j]){
+                return 0;
+            }
+            if (idx[i] > idx[j]){
+                ++inversions;
+            }
+        }
+    }
+
+    return (inversions & 1) ? -1 : 1;
+}
+
+
+template<typename T, size_t Rank, size_t NDIM>
+void fill_levi_civita(FTensor<T, Rank, NDIM>& out){
+    detail::fill_levi_civita_impl<T, Rank, NDIM>(out, std::make_index_sequence<Rank>{});
+}
+
+    
+} // namespace grel::linalg
