@@ -140,7 +140,7 @@ public:
         // ------------- Fill staggered data ---------------
         // BHAC pads each face array to (nx+1)^3, with an unused index 0 in its cell-centred
         // directions (cell c is stored at c + 1), so the faces are copied over.
-        const std::array<int, 3> mb = grid_->meshblock();
+        const std::array<int, 3> mb = this->grid()->meshblock();
         std::vector<double> faces(this->nfaces_);
         const FView3D<const double> ws(faces.data(), mb[0] + 1, mb[1] + 1, mb[2] + 1);
 
@@ -222,7 +222,6 @@ private:
         std::vector<int> is_leaf(nnodes);
         file.seekg(static_cast<std::streamoff>(data_bytes));
         detail::read_raw(file, is_leaf.data(), nnodes);
-
         this->grid_ = std::make_shared<Grid>(mesh, meshblock, x_low, x_high, is_leaf, nnodes, nleafs, levmax);
 
         return file;

@@ -7,7 +7,9 @@
 #include <memory>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <utils.hpp>
+#include <vector>
 
 // e.g. (0, 0, 0) for cell-centered
 //      (1, 0, 0) for face-centered in the x-direction
@@ -30,6 +32,7 @@ struct Node{
 struct TopologicalGroup{
     IndexType topology; // ID of the TopologicalGroup
     std::vector<std::string> names; // names[var] = str
+    std::vector<size_t> global_idx;
     FArray5D<double> values; // values(i, j, k, var, leaf) = double
 
     size_t nvars() const {
@@ -95,14 +98,12 @@ public:
         nodes_.resize(node_count); // nodes[n] <-> is_leaf[n]
         leaves_.reserve(leaf_count);
 
-    
+        this->mx_nest_ = max_nest;
         size_t nodes = this->build_forest(is_leaf);
 
         if (nodes != node_count || leaves_.size() != leaf_count){
             throw std::runtime_error("Forest does not match the given leaf/node count");
         }
-
-        this->mx_nest_ = max_nest;
     }
 
     int find_leaf(const std::array<double, 3> coords) const {
@@ -229,52 +230,59 @@ public:
 
     // Interpolates every field at `coords` (trilinear, in code coordinates) into `worker`, ordered by global
     // field index, then calls func(worker.data()). Returns false, without calling func, if coords is outside the grid.
-    // template<typename F>
-    // bool apply_func(double* out, const std::array<double, 3> coords) const {
-    //     const int leaf_idx = grid_->find_leaf(coords);
-    //     if (leaf_idx == -1){
-    //         return false;
-    //     } else {
-    //         const Leaf leaf = grid_->leaves()[leaf_idx]; // Cheap to copy
-    //         const std::array<double, 3> dxl = grid_->dx(leaf.amr_lvl);
-    //         const std::array<int, 3> nx = grid_->meshblock();
+    bool interp(double* out, const std::array<double, 3> coords) const {
+        const int leaf_idx = grid_->find_leaf(coords);
+        if (leaf_idx == -1){
+            return false;
+        } else {
+            const Leaf leaf = grid_->leaves()[leaf_idx]; // Cheap to copy
+            const std::array<double, 3> dxl = grid_->dx(leaf.amr_lvl);
+            const std::array<int, 3> nx = grid_->meshblock();
 
-    //         for (const TopologicalGroup& group : data_){
-    //             // The stencil and the weights depend only on the topology, so the whole group shares them
-    //             const IndexType index_type = group.topology;
-    //             std::array<std::array<int, 2>, 3> cell; // cell[d] = {lower, upper} index along d
-    //             std::array<double, 3> w; // weight of the upper index along d
-    //             for (int d = 0; d < 3; ++d){
-    //                 const int n = nx[d] + index_type[d]; // stored points along d
-    //                 const double t = (coords[d] - leaf.xmin[d]) / dxl[d] - 0.5 * (1 - index_type[d]); // in storage indices
-    //                 const int lower = static_cast<int>(std::floor(t));
-    //                 w[d] = t - lower;
-    //                 // Clamped into the block: exact along face-centred directions, where both block faces are stored.
-    //                 // Along cell-centred ones it holds the border value within half a cell of the block border,
-    //                 // until there are ghost cells.
-    //                 cell[d] = {std::clamp(lower, 0, n - 1), std::clamp(lower + 1, 0, n - 1)};
-    //             }
-    //             std::array<double, 8> weight; // corner c = (c & 1, (c >> 1) & 1, c >> 2)
-    //             for (int c = 0; c < 8; ++c){
-    //                 weight[c] = ((c & 1) ? w[0] : 1 - w[0]) * ((c & 2) ? w[1] : 1 - w[1]) * ((c & 4) ? w[2] : 1 - w[2]);
-    //             }
-    //             for (int q = 0; q < static_cast<int>(group.nvars()); ++q){
-    //                 // TODO This might not be very cache-friendly.
-    //                 // Maybe the group.values should be arranged differently
-    //                 double res = 0.0;
-    //                 for (int c = 0; c < 8; ++c){
-    //                     res += weight[c] * group.values(cell[0][c & 1], cell[1][(c >> 1) & 1], cell[2][c >> 2], q, leaf_idx);
-    //                 }
-    //                 out[group.glob_idx[q]] = res;
-    //             }
-    //         }
+            for (const TopologicalGroup& group : data_){
+                // The stencil and the weights depend only on the topology, so the whole group shares them
+                const IndexType index_type = group.topology;
+                std::array<std::array<int, 2>, 3> cell; // cell[d] = {lower, upper} index along d
+                std::array<double, 3> w; // weight of the upper index along d
+                for (int d = 0; d < 3; ++d){
+                    const int n = nx[d] + index_type[d]; // stored points along d
+                    const double t = (coords[d] - leaf.xmin[d]) / dxl[d] - 0.5 * (1 - index_type[d]); // in storage indices
+                    const int lower = static_cast<int>(std::floor(t));
+                    w[d] = t - lower;
+                    // Clamped into the block: exact along face-centred directions, where both block faces are stored.
+                    // Along cell-centred ones it holds the border value within half a cell of the block border,
+                    // until there are ghost cells.
+                    cell[d] = {std::clamp(lower, 0, n - 1), std::clamp(lower + 1, 0, n - 1)};
+                }
+                std::array<double, 8> weight; // corner c = (c & 1, (c >> 1) & 1, c >> 2)
+                for (int c = 0; c < 8; ++c){
+                    weight[c] = ((c & 1) ? w[0] : 1 - w[0]) * ((c & 2) ? w[1] : 1 - w[1]) * ((c & 4) ? w[2] : 1 - w[2]);
+                }
+                for (size_t q = 0; q < group.nvars(); ++q){
+                    // TODO This might not be very cache-friendly.
+                    // Maybe the group.values should be arranged differently
+                    double res = 0.0;
+                    for (int c = 0; c < 8; ++c){
+                        res += weight[c] * group.values(cell[0][c & 1], cell[1][(c >> 1) & 1], cell[2][c >> 2], q, leaf_idx);
+                    }
+                    out[group.global_idx[q]] = res;
+                }
+            }
 
-    //         return true;
-    //     }
-    // }
+            return true;
+        }
+    }
 
     const std::shared_ptr<Grid>& grid() const {
         return grid_;
+    }
+
+    size_t nvars() const {
+        return vars_.size();
+    }
+
+    const std::vector<std::string>& fields() const {
+        return vars_;
     }
 
     const TopologicalGroup* find_group(IndexType topology) const {
@@ -300,10 +308,10 @@ protected:
     // If called more than once, discards pre-existing values
     void allocate_data(){
         assert(grid_.get() != nullptr && "grid not initialized");
-        std::array<int, 3> mb = grid_->meshblock();
+        std::array<int, 3> mb = this->grid()->meshblock();
         for (TopologicalGroup& group : data_){
             const IndexType& t = group.topology;
-            group.values.resize(mb[0] + t[0], mb[1] + t[1], mb[2] + t[2], group.nvars(), grid_->leaves().size());
+            group.values.resize(mb[0] + t[0], mb[1] + t[1], mb[2] + t[2], group.nvars(), this->grid()->leaves().size());
             group.values.fill(std::numeric_limits<double>::quiet_NaN());
         }
     }
@@ -323,8 +331,9 @@ protected:
             group = data_.emplace(data_.end());
             group->topology = topology;
         }
-        group->names.push_back(std::move(name));
-        nvars_++;
+        group->names.push_back(name);
+        group->global_idx.push_back(vars_.size());
+        vars_.push_back(std::move(name));
     }
 
     // Snapshot grid
@@ -333,7 +342,7 @@ protected:
 private:
     // Main 3D data for each variable in every leaf
     std::vector<TopologicalGroup> data_; // For different IndexTypes
-    size_t nvars_ = 0;
+    std::vector<std::string> vars_; // All fields from all topological groups, in the order they were added
 
     const TopologicalGroup* try_find_group(IndexType topology) const {
         if (const auto* group = this->find_group(topology)){
