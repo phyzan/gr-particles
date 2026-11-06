@@ -3,26 +3,31 @@
 
 #include <utils.hpp>
 #include "linalg.hpp"
+#include "ndspan/core/arrays.hpp"
+#include "ndspan/core/ndtools.hpp"
 #include "xdiff/dual/dual_decls.hpp"
 
 namespace grel{
 
 ODECRAFT_USING_MATH;
+
+using ndspan::for_each;
+using ndspan::Fastest;
 /*
 Derive from this struct for various types of coordinate systems,
-with a template parameter for the scalar type, and an empty body.
-For example:
+with an empty body. For example:
 
 
-template<typename T>
-struct CartesianCoords : BaseCoordSys<CartesianCoords<T>, T, 3>{};
+struct Cartesian3D : BaseCoordSys<3> {};
 
 This seems redundant, but the coordinate system struct name
 serves as an identifier of the coordinate system,
 and can be passed around as a template parameter in the metric
-or coordinate transformations
+or coordinate transformations. The coordinates themselves, for a scalar
+type T, are Coordinates<CoordSys, T>, which can be specialized to add
+named accessors (see coordsys.hpp).
 */
-template<typename Derived, size_t NDIM>
+template<size_t NDIM>
 struct BaseCoordSys{
     static constexpr size_t N = NDIM;
 };
@@ -50,8 +55,7 @@ template<typename CoordSys, typename T>
 struct Coordinates : BaseCoordinates<CoordSys, T> {};
 
 template<typename Derived, typename CoordSystem>
-class BaseMetric{
-public:
+struct BaseMetric{
 
     using CoordSys = CoordSystem;
 
@@ -63,31 +67,49 @@ public:
     // =========== MUST OVERRIDDE ===========
     template<typename T>
     static void fill_gcov(FArray2D<T, N, N>& out, const Coords<T>& coords){
-        Derived::template fill_gcov<T>(out, coords);
+        static_assert(sizeof(T)==0, "Must override fill_gcov");
     }
     // ======================================
 
     template<typename T>
     static void fill_gcont(FArray2D<T, N, N>& out, const Coords<T>& coords){
         FArray2D<T, N, N> gcov;
-        fill_gcov(gcov, coords);
+        Derived::fill_gcov(gcov, coords);
         invert_mat(out, gcov);
     }
 
     template<typename T>
     static T gcov_det(const Coords<T>& coords){
         FArray2D<T, N, N> out;
-        fill_gcov(out, coords);
+        Derived::fill_gcov(out, coords);
         return detLU(out);
     }
 
 };
 
-template<typename Derived, size_t NDIM, typename CoordSys, typename NewCoordSys>
+/*
+Specialize this for various transformation formulas.
+This is independent of the metric tensor, only describes coordinate transformations.
+
+template<>
+class CoordTransform<Cartesian, Spherical>
+    : public BaseCoordTransform<Cartesian, Spherical>
+{
+    ...
+}
+*/
+template<typename CoordSys, typename NewCoordSys>
+class CoordTransform;
+
+
+template<typename CoordSys, typename NewCoordSys>
 class BaseCoordTransform{
+
+    using Derived = CoordTransform<CoordSys, NewCoordSys>;
+
 public:
-    static constexpr size_t N = NDIM;
-    // CoordSys::N must be equal to NewCoordSys::N
+    static constexpr size_t N = CoordSys::N;
+    static_assert(CoordSys::N == NewCoordSys::N, "Cannot transform to coordinates of different dimension");
 
     template<typename T>
     using Coords = Coordinates<CoordSys, T>;
@@ -96,76 +118,56 @@ public:
     using NewCoords = Coordinates<NewCoordSys, T>;
 
     // =========== MUST OVERRIDDE ===========
-    /// @brief Compute x(x')
+    // Compute x(x')
     template<typename T>
     static void fill_x(Coords<T>& x, const NewCoords<T>& xprime){
-        Derived::fill_x(x, xprime);
+        static_assert(sizeof(T)==0, "Must override fill_x");
     }
 
-    ///@brief Compute x'(x)
+    // Compute x'(x)
     template<typename T>
-    static void fill_xprime(Coords<T>& xprime, const NewCoords<T>& x){
-        Derived::fill_xprime(xprime, x);
+    static void fill_xprime(NewCoords<T>& xprime, const Coords<T>& x){
+        static_assert(sizeof(T)==0, "Must override fill_xprime");
     }
     // ======================================
 
     ///@brief fills J = dx/dx'
     template<typename T>
-    static void fill_jac(CArray2D<T, N, N>& jac, const NewCoords<T>& xprime){
+    static void fill_jac(FArray2D<T, N, N>& jac, const NewCoords<T>& xprime){
         Coords<Dual<T, N>> x;
         NewCoords<Dual<T, N>> xp;
-        Array<T, N> coords(xprime.coords.data());
+        Array<T, N> coords(xprime.data.data());
         const SeedVec<T, N> seeds = xdiff::make_seeds<T, SD<T, N>, 1>(coords);
 
         for (size_t i = 0; i < N; ++i){
-            xp.coords[i] = seeds[i];
+            xp[i] = seeds[i];
         }
-        fill_x(x, xp);
+        Derived::fill_x(x, xp);
 
-        for (size_t i = 0; i < N; ++i){
-            for (size_t j = 0; j < N; ++j){
-                jac(i, j) = x.coords[i].grad()[j];
-            }
-        }
+        for_each<Fastest::Right>([&](size_t i, size_t j){
+            jac(i, j) = x[i].grad()[j];
+        }, N, N);
     }
 
     ///@brief fills J' = dx'/dx, should produce be the inverse of fill_jac
     template<typename T>
-    static void fill_jac_prime(CArray2D<T, N, N>& jac, const Coords<T>& x){
+    static void fill_jac_prime(FArray2D<T, N, N>& jac, const Coords<T>& x){
         NewCoords<Dual<T, N>> xprime;
         Coords<Dual<T, N>> y;
-        Array<T, N> coords(x.coords.data());
+        Array<T, N> coords(x.data.data());
         SeedVec<T, N> seeds = xdiff::make_seeds<T, SD<T, N>, 1>(coords);
 
         for (size_t i = 0; i < N; ++i){
-            y.coords[i] = seeds[i];
+            y[i] = seeds[i];
         }
-        fill_xprime(xprime, y);
+        Derived::fill_xprime(xprime, y);
 
-        for (size_t i = 0; i < N; ++i){
-            for (size_t j = 0; j < N; ++j){
-                jac(i, j) = xprime.coords[i].grad()[j];
-            }
-        }
+        for_each<Fastest::Right>([&](size_t i, size_t j){
+            jac(i, j) = xprime[i].grad()[j];
+        }, N, N);
     }
 
 };
-
-/*
-Perform template instantiations for various
-transformation formulas. This is independent of the metric tensor,
-only describes coordinate transformations.
-
-template<>
-class CooordTransform<Cartesian, Spherical>
-    : public BaseCoordTransform<CooordTransform<Cartesian, Spherical>, 3>
-{
-    ...    
-}
-*/
-template<typename CoordSys, typename NewCoordSys>
-class CoordTransform;
-
 
 template<typename T, typename Metric>
 class LocalMetric{
@@ -175,7 +177,7 @@ public:
     using CoordSys = Metric::CoordSys;
 
     template<typename U>
-    using Coords = Coordinates<CoordSys, T>;
+    using Coords = Coordinates<CoordSys, U>;
 
     LocalMetric(const Coords<T>& coords) : coords_(coords) {
         Metric::fill_gcov(g_cov, coords);
@@ -188,13 +190,31 @@ public:
         Coordinates<NewCoordSys, T> xprime;
         Transform::fill_xprime(xprime, coords_);
 
-        CArray2D<T, N, N> jac;
+        FArray2D<T, N, N> jac;
         Transform::fill_jac(jac, xprime);
 
-        out.fill(0);
-        ndspan::for_each([&](size_t mu, size_t nu, size_t a, size_t b){
-            out(mu, nu) += jac(a, mu) * g_cov(a, b) * jac(b, nu);
-       }, N, N, N, N);
+        // out = J^T g J, in two N^3 steps. Every array is column-major, so the innermost loops only
+        // walk contiguous columns: first tmp = g J, then out(mu, nu) = J(:, mu) . tmp(:, nu).
+        FArray2D<T, N, N> tmp;
+        tmp.fill(T(0));
+        for (size_t nu = 0; nu < N; ++nu){
+            for (size_t b = 0; b < N; ++b){
+                const T r = jac(b, nu);
+                for (size_t a = 0; a < N; ++a){
+                    tmp(a, nu) += g_cov(a, b) * r;
+                }
+            }
+        }
+
+        for (size_t nu = 0; nu < N; ++nu){
+            for (size_t mu = 0; mu < N; ++mu){
+                T s{0};
+                for (size_t a = 0; a < N; ++a){
+                    s += jac(a, mu) * tmp(a, nu);
+                }
+                out(mu, nu) = s;
+            }
+        }
     }
 
 private:
