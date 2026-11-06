@@ -22,37 +22,60 @@ serves as an identifier of the coordinate system,
 and can be passed around as a template parameter in the metric
 or coordinate transformations
 */
-template<typename Derived, typename T, size_t NDIM>
+template<typename Derived, size_t NDIM>
 struct BaseCoordSys{
     static constexpr size_t N = NDIM;
-    std::array<T, N> coords;
 };
 
-template<typename Derived, size_t NDIM, template<typename T> typename CoordSys>
+template<typename CoordSys, typename T>
+struct BaseCoordinates{
+
+    using CoordinateSystem = CoordSys;
+
+    template<std::integral Int>
+    inline const T& operator[](Int i) const {
+        return data[i];
+    }
+
+    template<std::integral Int>
+    inline T& operator[](Int i) {
+        return data[i];
+    }
+
+    std::array<T, CoordSys::N> data;
+};
+
+
+template<typename CoordSys, typename T>
+struct Coordinates : BaseCoordinates<CoordSys, T> {};
+
+template<typename Derived, typename CoordSystem>
 class BaseMetric{
 public:
 
-    template<typename T>
-    using Coords = CoordSys<T>;
+    using CoordSys = CoordSystem;
 
-    static constexpr size_t N = NDIM;
+    template<typename T>
+    using Coords = Coordinates<CoordSys, T>;
+
+    static constexpr size_t N = CoordSys::N;
 
     // =========== MUST OVERRIDDE ===========
     template<typename T>
-    static void fill_gcov(FArray2D<T, N, N>& out, const CoordSys<T>& coords){
+    static void fill_gcov(FArray2D<T, N, N>& out, const Coords<T>& coords){
         Derived::template fill_gcov<T>(out, coords);
     }
     // ======================================
 
     template<typename T>
-    static void fill_gcont(FArray2D<T, N, N>& out, const CoordSys<T>& coords){
+    static void fill_gcont(FArray2D<T, N, N>& out, const Coords<T>& coords){
         FArray2D<T, N, N> gcov;
         fill_gcov(gcov, coords);
         invert_mat(out, gcov);
     }
 
     template<typename T>
-    static T gcov_det(const CoordSys<T>& coords){
+    static T gcov_det(const Coords<T>& coords){
         FArray2D<T, N, N> out;
         fill_gcov(out, coords);
         return detLU(out);
@@ -60,31 +83,37 @@ public:
 
 };
 
-template<typename Derived, size_t NDIM, template<typename T> typename CoordSys, template<typename T> typename NewCoordSys>
+template<typename Derived, size_t NDIM, typename CoordSys, typename NewCoordSys>
 class BaseCoordTransform{
 public:
     static constexpr size_t N = NDIM;
-    // CoordSys<T>::N must be equal to NewCoordSys<T>::N
+    // CoordSys::N must be equal to NewCoordSys::N
+
+    template<typename T>
+    using Coords = Coordinates<CoordSys, T>;
+
+    template<typename T>
+    using NewCoords = Coordinates<NewCoordSys, T>;
 
     // =========== MUST OVERRIDDE ===========
     /// @brief Compute x(x')
     template<typename T>
-    static void fill_x(CoordSys<T>& x, const NewCoordSys<T>& xprime){
+    static void fill_x(Coords<T>& x, const NewCoords<T>& xprime){
         Derived::fill_x(x, xprime);
     }
 
     ///@brief Compute x'(x)
     template<typename T>
-    static void fill_xprime(NewCoordSys<T>& xprime, const CoordSys<T>& x){
+    static void fill_xprime(Coords<T>& xprime, const NewCoords<T>& x){
         Derived::fill_xprime(xprime, x);
     }
     // ======================================
 
     ///@brief fills J = dx/dx'
     template<typename T>
-    static void fill_jac(CArray2D<T, N, N>& jac, const NewCoordSys<T>& xprime){
-        CoordSys<Dual<T, N>> x;
-        NewCoordSys<Dual<T, N>> xp;
+    static void fill_jac(CArray2D<T, N, N>& jac, const NewCoords<T>& xprime){
+        Coords<Dual<T, N>> x;
+        NewCoords<Dual<T, N>> xp;
         Array<T, N> coords(xprime.coords.data());
         const SeedVec<T, N> seeds = xdiff::make_seeds<T, SD<T, N>, 1>(coords);
 
@@ -102,9 +131,9 @@ public:
 
     ///@brief fills J' = dx'/dx, should produce be the inverse of fill_jac
     template<typename T>
-    static void fill_jac_prime(CArray2D<T, N, N>& jac, const CoordSys<T>& x){
-        NewCoordSys<Dual<T, N>> xprime;
-        CoordSys<Dual<T, N>> y;
+    static void fill_jac_prime(CArray2D<T, N, N>& jac, const Coords<T>& x){
+        NewCoords<Dual<T, N>> xprime;
+        Coords<Dual<T, N>> y;
         Array<T, N> coords(x.coords.data());
         SeedVec<T, N> seeds = xdiff::make_seeds<T, SD<T, N>, 1>(coords);
 
@@ -134,25 +163,8 @@ class CooordTransform<Cartesian, Spherical>
     ...    
 }
 */
-template<template<typename T> typename CoordSys, template<typename T> typename NewCoordSys>
+template<typename CoordSys, typename NewCoordSys>
 class CoordTransform;
-
-namespace detail{
-
-/*
-CoordTransform<CoordSys, NewCoordSys>, where CoordsType = CoordSys<T>. Deducing CoordSys from a type
-gives the class template itself, which matches the CoordTransform specializations. An alias template
-of it (like LocalMetric::Coords) does not, in either g++ or clang++.
-*/
-template<typename CoordsType, template<typename> typename NewCoordSys>
-struct getter_coord_transform;
-
-template<template<typename> typename CoordSys, typename T, template<typename> typename NewCoordSys>
-struct getter_coord_transform<CoordSys<T>, NewCoordSys>{
-    using type = CoordTransform<CoordSys, NewCoordSys>;
-};
-
-} // namespace detail
 
 
 template<typename T, typename Metric>
@@ -160,17 +172,20 @@ class LocalMetric{
 public:
     static constexpr size_t N = Metric::N;
 
+    using CoordSys = Metric::CoordSys;
+
     template<typename U>
-    using Coords = Metric::template Coords<U>;
+    using Coords = Coordinates<CoordSys, T>;
 
     LocalMetric(const Coords<T>& coords) : coords_(coords) {
         Metric::fill_gcov(g_cov, coords);
     }
 
-    template<template<typename> typename NewCoordSys>
-    void get_gcov(FArray2D<T, N, N>& out, NewCoordSys<T> /**/) const {
-        using Transform = detail::getter_coord_transform<Coords<T>, NewCoordSys>::type;
-        NewCoordSys<T> xprime;
+    template<typename NewCoordSys>
+    void get_gcov(FArray2D<T, N, N>& out) const {
+        using Transform = CoordTransform<CoordSys, NewCoordSys>;
+
+        Coordinates<NewCoordSys, T> xprime;
         Transform::fill_xprime(xprime, coords_);
 
         CArray2D<T, N, N> jac;
