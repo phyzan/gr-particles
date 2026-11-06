@@ -1,7 +1,6 @@
 #pragma once
 
-#include "ndspan/core/ndview.hpp"
-#include "utils.hpp"
+
 #include <array>
 #include <bit>
 #include <fstream>
@@ -16,6 +15,7 @@
 #include <interp/Octree.hpp>
 
 
+namespace oct::bhac{
 
 namespace detail{
 
@@ -111,6 +111,7 @@ public:
         this->add_field("u2", {0, 0, 0});
         this->add_field("u3", {0, 0, 0});
 
+        bool rmhd = false;
         try {
             this->add_field("e1", {0, 0, 0});
             this->add_field("e2", {0, 0, 0});
@@ -118,6 +119,7 @@ public:
         } catch (const DublicateFieldError& /**/) {
             // Already there, no need to do anything
             // Most likely because of resistive grmhd
+            rmhd = true;
         }
         
         this->allocate_data();
@@ -162,6 +164,24 @@ public:
         if (!file){
             throw std::runtime_error("Failed reading " + datfile);
         }
+
+
+        // ================= Contravariant 3-velocity================
+
+        
+
+        // ==========================================================
+
+        // ====================== Electric field ====================
+
+        if (!rmhd) {
+            // Use the cell-centered b1 b2 b3 to derive the electric field
+        }
+        
+
+
+
+        // ==========================================================
     }
 
     double time() const {
@@ -260,6 +280,8 @@ private:
 
 
 };
+
+} // namespace oct::bhac
 
 // TODO Optimize cache locality, maybe by rearranging the order
 // that data is stored in a topological group.

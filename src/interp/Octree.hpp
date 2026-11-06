@@ -1,6 +1,5 @@
 #pragma once
 
-#include "ndspan/core/ndtools.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <limits>
@@ -9,11 +8,13 @@
 #include <stdexcept>
 #include <string>
 #include <utils.hpp>
-#include <vector>
 
+namespace oct{
 // e.g. (0, 0, 0) for cell-centered
 //      (1, 0, 0) for face-centered in the x-direction
 using IndexType = std::array<int, 3>; // Name stolen from AMReX
+
+using namespace grel;
 
 struct Leaf{
     int amr_lvl; // 0...max_lvl (e.g. 0...2 for mxnest = 3, where mxnext = 1 means no AMR)
@@ -363,3 +364,6 @@ private:
         return const_cast<TopologicalGroup*>(group);
     }
 };
+
+
+} // namespace oct
