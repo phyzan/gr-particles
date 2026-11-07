@@ -1,5 +1,6 @@
 #pragma once
 
+#include "geom/linalg.hpp"
 #include <cstddef>
 #include <utils.hpp>
 
@@ -74,11 +75,31 @@ struct BaseCoordinates{
 
     /// @brief Compute J = dx'/dx at these coordinates. `xp` may contain garbage coordinates, only its parameters are used
     template<typename NewCoordSys>
-    void dXdx(
-        Jacobian<T, NewCoordSys, CoordSys>& jac,
+    Jacobian<T, NewCoordSys, CoordSys> dXdx(
         const Coordinates<NewCoordSys, T>& xp) const{
         
-        get_dxdX(jac, *THIS, xp);
+        Jacobian<T, NewCoordSys, CoordSys> out;
+        get_dxdX(out, *THIS, xp);
+        return out;
+    }
+
+    /// @brief Compute J = dx/dx' at these coordinates. `xp` may contain garbage coordinates, only its parameters are used
+    template<typename NewCoordSys>
+    Jacobian<T, CoordSys, NewCoordSys> dxdX(
+        Coordinates<NewCoordSys, T> xp) const{
+        
+        // Is it faster to invert the matrix
+        // or call the get_dxdX of the inverse transformation ?
+
+        // Possibly inverting the matrix is faster, because the inverse
+        // transformation can have calls to math libraries.
+        // Here however, we use the inverse transformation,
+        // because to do it using inverting the matrix can be done
+        // simply by calling jac.inv();
+        // In any case, derived classes can override this
+
+        get_coords(xp, *THIS);
+        return xp.dXdx(*THIS);
     }
 
     // ----------------- Can override these -------------------
@@ -125,11 +146,17 @@ public:
         return mat(i, j);
     }
 
-    auto& raw_matrix(){
+    Jacobian<T, NewCoordSys, CoordSys> inv() const {
+        Jacobian<T, NewCoordSys, CoordSys> out;
+        linalg::invert_mat(out.raw_matrix(), mat);
+        return out;
+    }
+
+    FArray2D<T, N, N>& raw_matrix(){
         return mat;
     }
 
-    const auto& raw_matrix() const {
+    const FArray2D<T, N, N>& raw_matrix() const {
         return mat;
     }
 

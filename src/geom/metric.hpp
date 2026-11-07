@@ -2,7 +2,6 @@
 
 #include "coords/coords.hpp"
 #include "linalg.hpp"
-#include "ndspan/core/ndview.hpp"
 
 namespace grel{
 
@@ -27,16 +26,12 @@ public:
         return mat(i, j);
     }
 
-    auto& raw_matrix() & {
+    const FArray2D<T, N, N>& raw_matrix() const {
         return mat;
     }
 
-    const auto& raw_matrix() const& {
+    FArray2D<T, N, N>& raw_matrix() {
         return mat;
-    }
-
-    auto&& raw_matrix() && {
-        return std::move(mat);
     }
 
 private:
@@ -46,12 +41,11 @@ private:
 };
 
 
-template<typename Derived, typename CoordSystem>
+template<typename Derived, typename T, typename CoordSystem>
 struct BaseMetric{
 
     using CoordSys = CoordSystem;
 
-    template<typename T>
     using Coords = Coordinates<CoordSys, T>;
 
     static constexpr size_t N = CoordSys::N;
@@ -59,8 +53,7 @@ struct BaseMetric{
     // =========== MUST OVERRIDDE ===========
 
     /// @brief Get g_ij(x)
-    template<typename T>
-    void fill_gcov(MetricTensor<T, CoordSys>& out, const Coords<T>& x) const {
+    void fill_gcov(MetricTensor<T, CoordSys>& out, const Coords& x) const {
         static_assert(sizeof(T)==0, "Must override fill_gcov");
     }
 
@@ -71,24 +64,22 @@ struct BaseMetric{
     */
     // ======================================
 
-    template<typename T>
-    void fill_gcont(MetricTensor<T, CoordSys>& out, const Coords<T>& x) const {
+    void fill_gcont(MetricTensor<T, CoordSys>& out, const Coords& x) const {
         MetricTensor<T, CoordSys> gcov;
         THIS->fill_gcov(gcov, x);
         linalg::invert_mat(out.raw_matrix(), gcov.raw_matrix());
     }
 
-    /// @brief The absolute value of the determinant
-    template<typename T>
-    T gcov_det(const Coords<T>& x) const {
+    /// @brief The signed value of the determinant
+    T gcov_det(const Coords& x) const {
         MetricTensor<T, CoordSys> gcov;
         THIS->fill_gcov(gcov, x);
-        return abs(linalg::detLU(gcov.raw_matrix()));
+        return linalg::detLU(gcov.raw_matrix());
     }
 
-    template<typename T>
-    T sqrt_gdet(const Coords<T>& x) const {
-        return sqrt(gcov_det(x));
+    /// @brief sqrt(|g|)
+    T sqrt_gdet(const Coords& x) const {
+        return sqrt(abs(THIS->gcov_det(x)));
     }
 
     /**
@@ -97,7 +88,7 @@ struct BaseMetric{
     @param dxdX The jacobian dx/dx' at the same point
     @param x The coordinates to compute g_ij(x) at, in the original coordinate system
     */
-    template<typename T, typename NewCoordSys>
+    template<typename NewCoordSys>
     void fill_gcov(
         MetricTensor<T, NewCoordSys>& out,
         const Jacobian<T, CoordSys, NewCoordSys>& dxdX,

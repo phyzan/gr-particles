@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ndspan/core/ndtools.hpp"
+#include "odecraft/Toolkit/Tools.hpp"
 #include <ndspan/ndspan.hpp>
 #include <xdiff/xdiff.hpp>
 
@@ -73,5 +74,9 @@ struct constant_type_getter<xdiff::Dual<T, GD, Order>>{
 
 template<typename T>
 using param_t = detail::constant_type_getter<T>::type;
+
+// ------- optimize for heap-allocated scalar types ------
+
+using ode::cache_t;
 
 } // namespace grel
