@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <utils.hpp>
 
 
@@ -25,108 +26,150 @@ struct BaseCoordSys{
 };
 
 template<typename CoordSys, typename T>
+struct Coordinates;
+
+
+
+template<typename T, typename CoordSys, typename NewCoordSys>
+class Jacobian;
+
+/*
+Should not be Coords get_coords(const NewCoords& xp);
+because Coords& allows for `out` to be initialized with extra parameters
+and the get_coords implementation fills `out` using those parameters.
+Initializing `out` inside `get_coords` cannot produce `out` with these
+requested parameters.
+*/
+template<typename Coords, typename NewCoords>
+void get_coords(Coords& x, const NewCoords& xp){
+    static_assert(sizeof(Coords) == 0, "get_coords not implemented for this coordinate transformation");
+}
+
+// `x` may contain garbage coordinates
+template<typename T, typename CoordSys, typename NewCoordSys>
+void get_dxdX(
+    Jacobian<T, CoordSys, NewCoordSys>& jac,
+    const Coordinates<NewCoordSys, T>& xp,
+    Coordinates<CoordSys, T> x);
+
+template<typename CoordSys, typename T>
 struct BaseCoordinates{
 
     using CoordinateSystem = CoordSys;
+    using Derived = Coordinates<CoordSys, T>;
+
+    static constexpr size_t N = CoordSys::N;
 
     template<std::integral Int>
     inline const T& operator[](Int i) const {
+        assert(i >= 0 && i < CoordSys::N && "Index out of bounds");
         return data[i];
     }
 
     template<std::integral Int>
     inline T& operator[](Int i) {
+        assert(i >= 0 && i < CoordSys::N && "Index out of bounds");
         return data[i];
     }
 
-    std::array<T, CoordSys::N> data;
+    /// @brief Compute J = dx'/dx at these coordinates. `xp` may contain garbage coordinates, only its parameters are used
+    template<typename NewCoordSys>
+    void dXdx(
+        Jacobian<T, NewCoordSys, CoordSys>& jac,
+        const Coordinates<NewCoordSys, T>& xp) const{
+        
+        get_dxdX(jac, *THIS, xp);
+    }
+
+    // ----------------- Can override these -------------------
+
+    ///@brief Override if `Coordinates<Coordsys, T>` is template-specialized
+    template<typename U>
+    Coordinates<CoordSys, U> cast() const {
+        Coordinates<CoordSys, U> res;
+        for (size_t i = 0; i < CoordSys::N; ++i){
+            res.data[i] = data[i];
+        }
+        return res;
+    }
+
+    std::array<T, N> data;
 };
 
 
+/// @brief Default implementation. Template-specialize the `CoordSys` for custom implementation.
 template<typename CoordSys, typename T>
 struct Coordinates : BaseCoordinates<CoordSys, T> {};
 
 
 
-/*
-Specialize this for various transformation formulas.
-This is independent of the metric tensor, only describes coordinate transformations.
-
-template<>
-class CoordTransform<Cartesian, Spherical>
-    : public BaseCoordTransform<Cartesian, Spherical>
-{
-    ...
-}
-*/
-template<typename CoordSys, typename NewCoordSys>
-class CoordTransform;
 
 
-template<typename CoordSys, typename NewCoordSys>
-class BaseCoordTransform{
-
-    using Derived = CoordTransform<CoordSys, NewCoordSys>;
-
+/// @brief J = dx/dx', x = CoordSys, x' = NewCoordSys
+template<typename T, typename CoordSys, typename NewCoordSys>
+class Jacobian{
+    static_assert(CoordSys::N == NewCoordSys::N, "Transformation unsupported");
 public:
     static constexpr size_t N = CoordSys::N;
-    static_assert(CoordSys::N == NewCoordSys::N, "Cannot transform to coordinates of different dimension");
+    Jacobian() = default;
 
-    template<typename T>
-    using Coords = Coordinates<CoordSys, T>;
+    Jacobian(const FArray2D<T, N, N>& matrix) : mat(matrix) {}
 
-    template<typename T>
-    using NewCoords = Coordinates<NewCoordSys, T>;
-
-    // =========== MUST OVERRIDDE ===========
-    // Compute x(x')
-    template<typename T>
-    static void fill_x(Coords<T>& x, const NewCoords<T>& xprime){
-        static_assert(sizeof(T)==0, "Must override fill_x");
+    template<std::integral Int>
+    const T& operator()(Int i, Int j) const {
+        return mat(i, j);
     }
 
-    // Compute x'(x)
-    template<typename T>
-    static void fill_xprime(NewCoords<T>& xprime, const Coords<T>& x){
-        static_assert(sizeof(T)==0, "Must override fill_xprime");
-    }
-    // ======================================
-
-    ///@brief fills J = dx/dx'
-    template<typename T>
-    static void fill_jac(FArray2D<T, N, N>& jac, const NewCoords<T> xprime){
-        Coords<Dual<T, N>> x;
-        NewCoords<Dual<T, N>> xp;
-        const SeedVec<T, N> seeds = xdiff::make_seeds<T, SD<T, N>, 1>(xprime.data);
-
-        for (size_t i = 0; i < N; ++i){
-            xp[i] = seeds[i];
-        }
-        Derived::fill_x(x, xp);
-
-        for_each<Fastest::Right>([&](size_t i, size_t j){
-            jac(i, j) = x[i].grad()[j];
-        }, N, N);
+    template<std::integral Int>
+    T& operator()(Int i, Int j){
+        return mat(i, j);
     }
 
-    ///@brief fills J' = dx'/dx, should produce be the inverse of fill_jac
-    template<typename T>
-    static void fill_jac_prime(FArray2D<T, N, N>& jac, const Coords<T> x){
-        NewCoords<Dual<T, N>> xprime;
-        Coords<Dual<T, N>> y;
-        SeedVec<T, N> seeds = xdiff::make_seeds<T, SD<T, N>, 1>(x.data);
-
-        for (size_t i = 0; i < N; ++i){
-            y[i] = seeds[i];
-        }
-        Derived::fill_xprime(xprime, y);
-
-        for_each<Fastest::Right>([&](size_t i, size_t j){
-            jac(i, j) = xprime[i].grad()[j];
-        }, N, N);
+    auto& raw_matrix(){
+        return mat;
     }
 
+    const auto& raw_matrix() const {
+        return mat;
+    }
+
+private:
+    FArray2D<T, N, N> mat;
+    // TODO maybe for most operations it is more
+    // cache-friendly to use a Row-major jacobian ?
 };
+
+/** 
+ @brief Compute J = dx/dx'
+ @note Calls x(x') using get_coords(x, x');
+*/
+template<typename T, typename CoordSys, typename NewCoordSys>
+void get_dxdX(
+    Jacobian<T, CoordSys, NewCoordSys>& jac,
+    const Coordinates<NewCoordSys, T>& xp,
+    Coordinates<CoordSys, T> x // may contain garbage coordinates
+    ){
+    
+    
+    static constexpr size_t N = CoordSys::N;
+    static_assert(NewCoordSys::N == N, "Invalid coordinate transformation");
+    Coordinates<CoordSys, Dual<T, N>> x_d = x.template cast<Dual<T, N>>();
+    Coordinates<NewCoordSys, Dual<T, N>> xp_d = xp.template cast<Dual<T, N>>();
+        
+    const SeedVec<T, N> xp_seeds = xdiff::make_seeds<T, SD<T, N>, 1>(xp.data);
+    for (size_t i = 0; i < N; ++i){
+        xp_d[i] = xp_seeds[i];
+    }
+
+    get_coords(x_d, xp_d);
+
+    for_each<Fastest::Right>([&](size_t i, size_t j){
+        // TODO this would be more cache-friendly if
+        // the jacobian was row-major
+        jac(i, j) = x_d[i].grad()[j];
+    }, N, N);
+}
+
 
 
 } // namespace grel

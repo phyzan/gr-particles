@@ -11,7 +11,7 @@ XDIFF_USING_MATH
 using ndspan::for_each, ndspan::Fastest;
 
 // Allow compile time sizes
-using ndspan::CArray2D, ndspan::FArray2D;
+using ndspan::CArray2D, ndspan::FArray2D, ndspan::CView2D, ndspan::FView2D;
 
 // ========== For large dynamic-size arrays ==========
 
@@ -53,5 +53,25 @@ template<typename T, size_t N>
 using SeedVec = xdiff::SeedState<T, SD<T, N>, 1>;
 
 // ===================================================
+
+
+// ------ Constants to optimize working with Duals ------
+
+namespace detail {
+
+template<typename T>
+struct constant_type_getter{
+    using type = T;
+};
+
+template<typename T, typename GD, int Order>
+struct constant_type_getter<xdiff::Dual<T, GD, Order>>{
+    using type = T;
+};
+
+} // namespace grel::detail
+
+template<typename T>
+using param_t = detail::constant_type_getter<T>::type;
 
 } // namespace grel

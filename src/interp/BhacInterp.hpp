@@ -107,9 +107,20 @@ public:
         // which are derived from the ones in the dat file, but are not there
         this->add_field("rho", {0, 0, 0});
         this->add_field("p", {0, 0, 0});
-        this->add_field("u1", {0, 0, 0});
-        this->add_field("u2", {0, 0, 0});
-        this->add_field("u3", {0, 0, 0});
+
+        /*
+        Contravariant 3-velocity v^i of the fluid, measured by the Eulerian observer.
+        It is tangent to the slice (v^0 = 0). BHAC's primitive u^i is Γ v^i, not v^i.
+
+        To get the full 4-vector u^mu in the same coordinates (e.g. MKS):
+
+            u^mu = (Γ/α) * (1, α v^i - β^i)
+
+        with Γ = lfac, and α, β^i at the point where the metric is evaluated.
+        */
+        this->add_field("v1", {0, 0, 0});
+        this->add_field("v2", {0, 0, 0});
+        this->add_field("v3", {0, 0, 0});
 
         bool rmhd = false;
         try {
@@ -166,13 +177,12 @@ public:
         }
 
 
-        // ================= Contravariant 3-velocity================
-
+        // =============== 3-velocity v^i =================
         
 
         // ==========================================================
 
-        // ====================== Electric field ====================
+        // ==================== Electric field ======================
 
         if (!rmhd) {
             // Use the cell-centered b1 b2 b3 to derive the electric field
