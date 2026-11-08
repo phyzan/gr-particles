@@ -144,7 +144,7 @@ This is regular across the horizon, and is the metric BHAC uses for coord=mks, b
 */
 template<typename T>
 struct KerrSphericalKS : BaseMetric<KerrSphericalKS<T>, T, KerrSchildSpherical>{
-    T a; // spin, with -1 <= a <= 1
+    T alpha; // spin, with -1 <= alpha <= 1
 
     using Base = BaseMetric<KerrSphericalKS<T>, T, KerrSchildSpherical>;
     using Coords = Coordinates<KerrSchildSpherical, T>;
@@ -159,10 +159,10 @@ struct KerrSphericalKS : BaseMetric<KerrSphericalKS<T>, T, KerrSchildSpherical>{
 
         out.raw_matrix().fill(T(0));
         out(0, 0) = one_z;
-        out(2, 0) = -a*one_z*sin2_th;
+        out(2, 0) = -alpha*one_z*sin2_th;
         out(0, 2) = out(2, 0);
         out(1, 1) = sig;
-        out(2, 2) = (xdiff::power<2>(x.r()) + a*a + (one_z - 1)*a*a*sin2_th)*sin2_th;
+        out(2, 2) = (xdiff::power<2>(x.r()) + alpha*alpha + (one_z - 1)*alpha*alpha*sin2_th)*sin2_th;
     }
 
     /// @brief det(g_ij) = Sigma^2 sin^2(theta) (1 + z), which is never negative
@@ -190,7 +190,7 @@ struct KerrSphericalKS : BaseMetric<KerrSphericalKS<T>, T, KerrSchildSpherical>{
     // ----------- Kerr-related functions ------------
 
     T sigma(cache_t<T> r, cache_t<T> sin2_th) const {
-        return xdiff::power<2>(r) + a*a*(1 - sin2_th);
+        return xdiff::power<2>(r) + alpha*alpha*(1 - sin2_th);
     }
 };
 

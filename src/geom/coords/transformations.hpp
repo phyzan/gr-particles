@@ -42,14 +42,14 @@ void get_coords(Coordinates<Cylindrical3D, T>& xA, const Coordinates<Cartesian3D
 
 // ============= Cartesian3D <-> Spherical =============
 template<typename T>
-static void get_coords(Coordinates<Cartesian3D, T>& xA, const Coordinates<Spherical, T>& xB){
+void get_coords(Coordinates<Cartesian3D, T>& xA, const Coordinates<Spherical, T>& xB){
     xA.x() = xB.r() * sin(xB.theta()) * cos(xB.phi());
     xA.y() = xB.r() * sin(xB.theta()) * sin(xB.phi());
     xA.z() = xB.r() * cos(xB.theta());
 }
 
 template<typename T>
-static void get_coords(Coordinates<Spherical, T>& xA, const Coordinates<Cartesian3D, T>& xB){
+void get_coords(Coordinates<Spherical, T>& xA, const Coordinates<Cartesian3D, T>& xB){
     /*
     r = sqrt(x^2 + y^2 + z^2)
     theta = atan2(sqrt(x^2 + y^2), z), in [0, pi]
@@ -83,7 +83,7 @@ static void get_coords(Coordinates<Spherical, T>& xA, const Coordinates<Cartesia
 
 
 
-// ============= Spherical <-> SphericalMKS =============
+// ============= Spherical KS <-> MKS =============
 
 namespace detail{
 /*
@@ -135,8 +135,6 @@ void get_coords(Coordinates<ModifiedKerrSchild, T>& xA, const Coordinates<KerrSc
 /// @brief Compute J = dx{mks}/dx'{sph}. Faster than the Dual overload, which would pass Duals through get_coords
 template<typename T, typename U>
 void get_dxdX(Jacobian<T, ModifiedKerrSchild, KerrSchildSpherical>& jac, const Coordinates<KerrSchildSpherical, T>& x_kss, const U h, const U r0){
-    // Computing the inverse jacobian first.
-
     // `x_sph` has the requested spherical coordinates
     Coordinates<ModifiedKerrSchild, T> x_mks{};
     get_coords(x_mks, x_kss, h, r0); // Now `x_mks` is complete

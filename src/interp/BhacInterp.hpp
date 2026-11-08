@@ -143,12 +143,11 @@ public:
         const std::streamoff block_bytes = cell_bytes + nws_ * face_bytes;
 
         // --------------- Fill cell-centered data-------------------
-        this->fill_group([&](FView5D<double> data){
-            for (int b = 0; b < static_cast<int>(data.shape(4)); ++b){
-                file.seekg(b * block_bytes);
-                detail::read_raw(file, data.ptr(0, 0, 0, 0, b), ncells_ * nw_);
-            }
-        }, {0, 0, 0});
+        FView5D<double> data = this->values({0, 0, 0});
+        for (size_t b = 0; b < data.shape(4); ++b){
+            file.seekg(b * block_bytes);
+            detail::read_raw(file, data.ptr(0, 0, 0, 0, b), ncells_ * nw_);
+        }
 
         // ------------- Fill staggered data ---------------
         // BHAC pads each face array to (nx+1)^3, with an unused index 0 in its cell-centred
@@ -160,27 +159,24 @@ public:
         for (int s = 0; s < this->nws_; ++s){
             IndexType tp{}; // Zero-initialized
             tp[s] = 1;
-
-            this->fill_group([&](FView5D<double> data){
-                for (int b = 0; b < static_cast<int>(data.shape(4)); ++b){
-                    file.seekg(b * block_bytes + cell_bytes + s * face_bytes);
-                    detail::read_raw(file, faces.data(), faces.size());
-                    ndspan::for_each<ndspan::Fastest::Left>(
-                        [&](const int i, const int j, const int k){
-                            data(i, j, k, 0, b) = ws(i + 1 - tp[0], j + 1 - tp[1], k + 1 - tp[2]); // bs(s+1) is var 0
-                        }, data.shape(0), data.shape(1), data.shape(2));
-                }
-            }, tp);
+            FView5D<double> data = this->values(tp);
+            for (size_t b = 0; b < data.shape(4); ++b){
+                file.seekg(b * block_bytes + cell_bytes + s * face_bytes);
+                detail::read_raw(file, faces.data(), faces.size());
+                ndspan::for_each<ndspan::Fastest::Left>(
+                    [&](const int i, const int j, const int k){
+                        data(i, j, k, 0, b) = ws(i + 1 - tp[0], j + 1 - tp[1], k + 1 - tp[2]); // bs(s+1) is var 0
+                    }, data.shape(0), data.shape(1), data.shape(2));
+            }
         }
         if (!file){
             throw std::runtime_error("Failed reading " + datfile);
         }
 
 
-        // =============== 3-velocity v^i =================
-        
+        // ==================== 3-velocity v^i ======================
 
-        // ==========================================================
+
 
         // ==================== Electric field ======================
 

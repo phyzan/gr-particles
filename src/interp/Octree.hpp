@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -16,6 +17,16 @@ using IndexType = std::array<int, 3>; // Name stolen from AMReX
 
 using namespace grel;
 
+// Lets clang warn when a returned view outlives the object it points into. Other compilers ignore it.
+#if defined(__has_cpp_attribute)
+#  if __has_cpp_attribute(clang::lifetimebound)
+#    define OCT_LIFETIMEBOUND [[clang::lifetimebound]]
+#  endif
+#endif
+#ifndef OCT_LIFETIMEBOUND
+#  define OCT_LIFETIMEBOUND
+#endif
+
 struct Leaf{
     int amr_lvl; // 0...max_lvl (e.g. 0...2 for mxnest = 3, where mxnext = 1 means no AMR)
     std::array<int, 3> block_idx; // 0-based, converted from BHAC's 1-based
@@ -29,16 +40,84 @@ struct Node{
     bool is_leaf() const { return leaf >= 0;}
 };
 
+class DublicateFieldError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
 
-struct TopologicalGroup{
-    IndexType topology; // ID of the TopologicalGroup
-    std::vector<std::string> names; // names[var] = str
-    std::vector<size_t> global_idx;
-    FArray5D<double> values; // values(i, j, k, var, leaf) = double
+namespace detail{
+struct StringHash {
+    using is_transparent = void;   // enables heterogeneous lookup
+    size_t operator()(std::string_view sv) const noexcept {
+        return std::hash<std::string_view>{}(sv);
+    }
+};
+
+using StringMap = std::unordered_map<std::string, size_t, StringHash, std::equal_to<>>;
+} // namespace oct::detail
+
+class TopologicalGroup{
+public:
+    TopologicalGroup(IndexType topology) : topology_(topology) {
+        for (int i = 0; i < 3; ++i){
+            if (topology[i] != 0 && topology[i] != 1){
+                throw std::domain_error("The elements in an IndexType must be 0 or 1");
+            }
+        }
+    }
+
+    // Valid for the lifetime of the group. OctreeInterp allocates each group only once
+    FView5D<const double> values() const OCT_LIFETIMEBOUND {
+        return values_.view();
+    }
+
+    const std::vector<std::string>& names() const {
+        return names_;
+    }
+
+    const IndexType& topology() const {
+        return topology_;
+    }
+
+    size_t var_idx(std::string_view name) const {
+        auto it = var_map_.find(name);
+        if (it == var_map_.end()){
+            throw std::out_of_range("Unknown variable: " + std::string(name));
+        }
+        return it->second;
+    }
 
     size_t nvars() const {
-        return names.size();
+        return names_.size();
     }
+
+    // ----------- MODIFIERS -----------
+
+    // Valid for the lifetime of the group. OctreeInterp allocates each group only once
+    FView5D<double> values() OCT_LIFETIMEBOUND {
+        return values_.view();
+    }
+
+    void add_name(std::string name){
+        if (var_map_.contains(name)){
+            throw DublicateFieldError("Duplicate field name '" + name + "'");
+        }
+
+        var_map_.emplace(name, nvars());
+        names_.push_back(std::move(name));
+    }
+
+    void allocate(const std::array<int, 3> meshblock, size_t leaf_count){
+        const auto& mb = meshblock;
+        const auto& tp = topology_;
+        values_.resize(mb[0] + tp[0], mb[1] + tp[1], mb[2] + tp[2], this->nvars(), leaf_count);
+    }
+
+private:
+    IndexType topology_; // ID of the TopologicalGroup
+    detail::StringMap var_map_; // local_map[name] = local_idx in `values`
+    std::vector<std::string> names_; // names[local_idx] = str, the reverse map
+    FArray5D<double> values_{}; // values(i, j, k, var, leaf) = double
 };
 
 // A field that a derived class adds on top of the file's fields
@@ -48,10 +127,7 @@ struct FieldId{
 };
 
 
-class DublicateFieldError : public std::runtime_error {
-public:
-    using std::runtime_error::runtime_error;
-};
+
 
 class Grid{
     /*
@@ -232,6 +308,7 @@ public:
     // Interpolates every field at `coords` (trilinear, in code coordinates) into `worker`, ordered by global
     // field index, then calls func(worker.data()). Returns false, without calling func, if coords is outside the grid.
     bool interp(double* out, const std::array<double, 3> coords) const {
+        assert(allocated_ && "interp() before allocate_data()");
         const int leaf_idx = grid_->find_leaf(coords);
         if (leaf_idx == -1){
             return false;
@@ -240,9 +317,10 @@ public:
             const std::array<double, 3> dxl = grid_->dx(leaf.amr_lvl);
             const std::array<int, 3> nx = grid_->meshblock();
 
-            for (const TopologicalGroup& group : data_){
+            for (size_t g = 0; g < data_.size(); ++g){
+                const TopologicalGroup& group = data_[g];
                 // The stencil and the weights depend only on the topology, so the whole group shares them
-                const IndexType index_type = group.topology;
+                const IndexType index_type = group.topology();
                 std::array<std::array<int, 2>, 3> cell; // cell[d] = {lower, upper} index along d
                 std::array<double, 3> w; // weight of the upper index along d
                 for (int d = 0; d < 3; ++d){
@@ -259,14 +337,16 @@ public:
                 for (int c = 0; c < 8; ++c){
                     weight[c] = ((c & 1) ? w[0] : 1 - w[0]) * ((c & 2) ? w[1] : 1 - w[1]) * ((c & 4) ? w[2] : 1 - w[2]);
                 }
+                FView5D<const double> values = group.values();
+                const std::vector<size_t>& glob_idx = glob_idx_of_group_[g];
                 for (size_t q = 0; q < group.nvars(); ++q){
                     // TODO This might not be very cache-friendly.
                     // Maybe the group.values should be arranged differently
                     double res = 0.0;
                     for (int c = 0; c < 8; ++c){
-                        res += weight[c] * group.values(cell[0][c & 1], cell[1][(c >> 1) & 1], cell[2][c >> 2], q, leaf_idx);
+                        res += weight[c] * values(cell[0][c & 1], cell[1][(c >> 1) & 1], cell[2][c >> 2], q, leaf_idx);
                     }
-                    out[group.global_idx[q]] = res;
+                    out[glob_idx[q]] = res;
                 }
             }
 
@@ -286,6 +366,8 @@ public:
         return vars_;
     }
 
+    // Groups are only exposed as const, so the layout cannot change after allocate_data().
+    // Do not add an accessor that returns a mutable TopologicalGroup.
     const TopologicalGroup* find_group(IndexType topology) const {
         auto group = std::ranges::find(data_, topology, &TopologicalGroup::topology);
         if (group == data_.end()){
@@ -295,45 +377,60 @@ public:
         }
     }
 
-    // Non-owning/resizable, but mutable view of all the data in a topological group
-    // setter(FView5D<double> data), data(i, j, k, var, leaf), `i` changes fastest
-    template<typename F>
-    void fill_group(F&& setter, IndexType topology){
+    // Non-owning, non-resizable, but mutable view of all the data in a topological group
+    // view(i, j, k, var, leaf), `i` changes fastest.
+    // Only available after allocate_data(), and valid for the lifetime of this object: the layout
+    // is frozen by then, so nothing else reallocates the data. Not available on temporaries.
+    FView5D<double> values(IndexType topology) & OCT_LIFETIMEBOUND {
+        if (!allocated_){
+            throw std::logic_error("values() called before allocate_data()");
+        }
         TopologicalGroup* group = this->try_find_group(topology);
-        setter(group->values.view());
+        return group->values();
+    }
+
+    FView5D<double> values(IndexType topology) && = delete; // The view would dangle at the end of the expression
+
+    bool allocated() const {
+        return allocated_;
     }
 
 protected:
 
-    // Allocates the 5D arrays for each topological group
-    // If called more than once, discards pre-existing values
+    // Allocates the 5D arrays for each topological group, filled with NaN, and freezes the layout:
+    // afterwards add_field() and allocate_data() throw, so views from values() stay valid
     void allocate_data(){
+        if (allocated_){
+            throw std::logic_error("allocate_data() called twice");
+        }
         assert(grid_.get() != nullptr && "grid not initialized");
         std::array<int, 3> mb = this->grid()->meshblock();
         for (TopologicalGroup& group : data_){
-            const IndexType& t = group.topology;
-            group.values.resize(mb[0] + t[0], mb[1] + t[1], mb[2] + t[2], group.nvars(), this->grid()->leaves().size());
-            group.values.fill(std::numeric_limits<double>::quiet_NaN());
+            group.allocate(mb, this->grid()->leaves().size());
+            group.values().fill(std::numeric_limits<double>::quiet_NaN());
         }
+        allocated_ = true;
     }
 
     // Adds a field to the group of its topology (creating the group if needed), with the next global index
+    // Throws, leaving the fields unchanged, if `name` exists in any group, `topology` is invalid,
+    // or allocate_data() was already called
     void add_field(std::string name, IndexType topology){
-        if (std::ranges::any_of(topology, [](int t){ return t != 0 && t != 1; })){
-            throw std::runtime_error("Topology of '" + name + "' must be 0 (cell-centred) or 1 (face-centred) in each direction");
+        if (allocated_){
+            throw std::logic_error("add_field('" + name + "') called after allocate_data()");
         }
-        for (const TopologicalGroup& g : data_){
-            if (std::ranges::find(g.names, name) != g.names.end()){
-                throw DublicateFieldError("Duplicate field name '" + name + "'");
-            }
+        // The names must be unique across all groups, not only within the group of `topology`
+        if (std::ranges::find(vars_, name) != vars_.end()){
+            throw DublicateFieldError("Duplicate field name '" + name + "'");
         }
         auto group = std::ranges::find(data_, topology, &TopologicalGroup::topology);
         if (group == data_.end()){
-            group = data_.emplace(data_.end());
-            group->topology = topology;
+            group = data_.emplace(data_.end(), topology); // The constructor validates the topology
+            glob_idx_of_group_.emplace_back();
         }
-        group->names.push_back(name);
-        group->global_idx.push_back(vars_.size());
+        const size_t group_idx = group - data_.begin();
+        group->add_name(name);
+        glob_idx_of_group_[group_idx].push_back(vars_.size());
         vars_.push_back(std::move(name));
     }
 
@@ -343,7 +440,9 @@ protected:
 private:
     // Main 3D data for each variable in every leaf
     std::vector<TopologicalGroup> data_; // For different IndexTypes
+    std::vector<std::vector<size_t>> glob_idx_of_group_; // glob_...[group_idx][local_idx] = global_idx
     std::vector<std::string> vars_; // All fields from all topological groups, in the order they were added
+    bool allocated_ = false; // Set once by allocate_data(), after which the layout cannot change
 
     const TopologicalGroup* try_find_group(IndexType topology) const {
         if (const auto* group = this->find_group(topology)){
