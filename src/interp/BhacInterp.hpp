@@ -209,7 +209,6 @@ private:
         std::array<double, 3> x_low, x_high;
         for (int d = 0; d < 3; ++d){
             const std::string n = std::to_string(d + 1);
-            // TODO The 2*pi rescaling should be taken care of carefully
             const double scale = (par_.str("typeaxial", "slab") == "spherical" && d > 0) ? 2 * std::numbers::pi : 1.0; // as BHAC does
             mesh[d] = par_.integer("nxlone" + n);
             x_low[d] = scale * par_.real("xprobmin" + n);

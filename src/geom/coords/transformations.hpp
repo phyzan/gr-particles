@@ -1,94 +1,14 @@
 #pragma once
 
-#include "coords.hpp"
 #include "utils.hpp"
 #include <cassert>
-
 #include <limits>
+
+#include "CommonCoords.hpp"
+#include "KSCoords.hpp"
 
 
 namespace grel{
-
-// =========== Cartesian3D ============
-struct Cartesian3D : BaseCoordSys<3> {};
-
-template<typename T>
-struct Coordinates<Cartesian3D, T> : BaseCoordinates<Cartesian3D, T>{
-    T& x() {return this->data[0];}
-    T& y() {return this->data[1];}
-    T& z() {return this->data[2];}
-
-    const T& x() const {return this->data[0];}
-    const T& y() const {return this->data[1];}
-    const T& z() const {return this->data[2];}
-};
-// ====================================
-
-// =========== Cylindrical3D ==========
-struct Cylindrical3D : BaseCoordSys<3> {};
-
-template<typename T>
-struct Coordinates<Cylindrical3D, T> : BaseCoordinates<Cylindrical3D, T>{
-    T& rho() {return this->data[0];}
-    T& phi() {return this->data[1];}
-    T& z() {return this->data[2];}
-
-    const T& rho() const {return this->data[0];}
-    const T& phi() const {return this->data[1];}
-    const T& z() const {return this->data[2];}
-};
-// ====================================
-
-
-// ============ Spherical =============
-struct Spherical : BaseCoordSys<3> {};
-
-template<typename T>
-struct Coordinates<Spherical, T> : BaseCoordinates<Spherical, T>{
-    T& r() {return this->data[0];}
-    T& theta() {return this->data[1];}
-    T& phi() {return this->data[2];}
-
-    const T& r() const {return this->data[0];}
-    const T& theta() const {return this->data[1];}
-    const T& phi() const {return this->data[2];}
-};
-// ====================================
-
-
-// ========== Spherical MKS ===========
-/*
-Modified Kerr-Schild coordinates (coord=mks), (s, vartheta, phi):
-    r = R0 + exp(s),   theta = vartheta + (h/2) sin(2 vartheta)
-
-h = 0 is uniform in theta, and larger h concentrates cells at the midplane. This is not the
-HARM convention, so h values cannot be copied between the two.
-
-h and r0 are members of the coordinates. Any Coordinates<SphericalMKS, T> passed to a transformation
-or a Jacobian must have them set, even when its coordinate values are not used.
-*/
-
-
-struct SphericalMKS : BaseCoordSys<3> {};
-
-
-template<typename T>
-struct Coordinates<SphericalMKS, T> : BaseCoordinates<SphericalMKS, T>{
-
-    using Base = BaseCoordinates<SphericalMKS, T>;
-
-    Coordinates() = default;
-
-    T& s() {return this->data[0];}
-    T& vartheta() {return this->data[1];}
-    T& phi() {return this->data[2];}
-
-    const T& s() const {return this->data[0];}
-    const T& vartheta() const {return this->data[1];}
-    const T& phi() const {return this->data[2];}
-
-};
-// ====================================
 
 
 // ============= Cartesian3D <-> Cylindrical3D =============
@@ -148,9 +68,24 @@ static void get_coords(Coordinates<Spherical, T>& xA, const Coordinates<Cartesia
     }
 }
 
+
+
+
+
+// ================== Kerr - Schild family ====================
+
+
+
+
+
+
+
+
+
+
 // ============= Spherical <-> SphericalMKS =============
 
-namespace mks::detail{
+namespace detail{
 /*
 Solves theta = vartheta + (h/2) sin(2 vartheta) for vartheta. With x = 2 vartheta and
 epsilon = 2 theta, this is epsilon = x + h sin(x), whose right side is increasing for |h| < 1.
@@ -178,33 +113,33 @@ T vartheta_of(const T theta, const param_t<T> h){
     vartheta -= (vartheta + h/2 * sin(2*vartheta) - theta) / (1 + h * cos(2*vartheta));
     return vartheta;
 }
-} // namespace grel::mks::detail
+} // namespace grel::detail
 
 /// @brief Compute x(x')
 template<typename T, typename U>
-void get_coords(Coordinates<Spherical, T>& xA, const Coordinates<SphericalMKS, T>& xB, const U h, const U r0){
+void get_coords(Coordinates<KerrSchildSpherical, T>& xA, const Coordinates<ModifiedKerrSchild, T>& xB, const U h, const U r0){
     xA.r() = r0 + exp(xB.s());
     xA.theta() = xB.vartheta() + h/2 * sin(2*xB.vartheta());
-    xA.phi() = xB.phi();
+    xA.phi_ks() = xB.phi_ks();
 }
 
 
 ///@brief Compute x'(x)
 template<typename T, typename U>
-void get_coords(Coordinates<SphericalMKS, T>& xA, const Coordinates<Spherical, T>& xB, const U h, const U r0){
+void get_coords(Coordinates<ModifiedKerrSchild, T>& xA, const Coordinates<KerrSchildSpherical, T>& xB, const U h, const U r0){
     xA.s() = log(xB.r() - r0);
-    xA.vartheta() = mks::detail::vartheta_of(xB.theta(), h);
-    xA.phi() = xB.phi();
+    xA.vartheta() = detail::vartheta_of(xB.theta(), h);
+    xA.phi_ks() = xB.phi_ks();
 }
 
 /// @brief Compute J = dx{mks}/dx'{sph}. Faster than the Dual overload, which would pass Duals through get_coords
 template<typename T, typename U>
-void get_dxdX(Jacobian<T, SphericalMKS, Spherical>& jac, const Coordinates<Spherical, T>& x_sph, const U h, const U r0){
+void get_dxdX(Jacobian<T, ModifiedKerrSchild, KerrSchildSpherical>& jac, const Coordinates<KerrSchildSpherical, T>& x_kss, const U h, const U r0){
     // Computing the inverse jacobian first.
 
     // `x_sph` has the requested spherical coordinates
-    Coordinates<SphericalMKS, T> x_mks{};
-    get_coords(x_mks, x_sph, h, r0); // Now `x_mks` is complete
+    Coordinates<ModifiedKerrSchild, T> x_mks{};
+    get_coords(x_mks, x_kss, h, r0); // Now `x_mks` is complete
     jac.raw_matrix().fill(T(0));
 
     jac(0, 0) = exp(-x_mks.s());

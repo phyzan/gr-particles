@@ -13,24 +13,26 @@
 */
 
 
-#include "geom/coords/transformations.hpp"
+#include <array>
+
+#include "geom/coords/CommonCoords.hpp"
+#include "geom/coords/KSCoords.hpp"
 #include "geom/metric.hpp"
 #include "utils.hpp"
 
 
 namespace grel{
 
-// ------------- Kerr metric ---------------
-
+// ------------- 3D Kerr metric ---------------
 
 template<typename T>
-struct KerrBL : BaseMetric<KerrBL<T>, T, Spherical>{
+struct KerrBL3D : BaseMetric<KerrBL3D<T>, T, Spherical>{
     /*
     Using units where rg = 1, so that -1 <= a = Jc/(GM^2) <= 1
     */
     T alpha;
 
-    using Base = BaseMetric<KerrBL<T>, T, Spherical>;
+    using Base = BaseMetric<KerrBL3D<T>, T, Spherical>;
     using Coords = Coordinates<Spherical, T>;
 
     /// @brief Get g_ij(x)
@@ -67,6 +69,21 @@ struct KerrBL : BaseMetric<KerrBL<T>, T, Spherical>{
         return g_rr(x.r(), sin2_th) * g_thth(x.r(), sin2_th) * g_phph(x.r(), sin2_th);
     }
 
+    // ----------------- 3+1 quantities ------------------
+
+    /// @brief The lapse alpha = sqrt(Delta Sigma / A). Only real outside the outer horizon, where Delta > 0:
+    /// inside it, the BL slices are no longer spacelike, and this returns NaN
+    T lapse(const Coords& x) const {
+        const T sin2_th = xdiff::power<2>(sin(x.theta()));
+        return sqrt(delta(x.r())*sigma(x.r(), sin2_th)/big_a(x.r(), sin2_th));
+    }
+
+    /// @brief The contravariant shift beta^i = (0, 0, -2 a r / A), where -beta^phi is the frame-dragging angular velocity
+    std::array<T, 3> shift(const Coords& x) const {
+        const T sin2_th = xdiff::power<2>(sin(x.theta()));
+        return {T(0), T(0), -2*alpha*x.r()/big_a(x.r(), sin2_th)};
+    }
+
     // ----------- Kerr-related function ------------
 
     T sigma(cache_t<T> r, cache_t<T> sin2_th) const {
@@ -77,6 +94,12 @@ struct KerrBL : BaseMetric<KerrBL<T>, T, Spherical>{
         return xdiff::power<2>(r) - 2*r + alpha*alpha;
     }
 
+    /// @brief A = (r^2 + a^2)^2 - a^2 Delta sin^2(theta)
+    T big_a(cache_t<T> r, cache_t<T> sin2_th) const {
+        return xdiff::power<2>(xdiff::power<2>(r) + alpha*alpha) - alpha*alpha*delta(r)*sin2_th;
+    }
+
+    // ---- Not really used for the 3D metric, but for completeness ----
     T g_tt(cache_t<T> r, cache_t<T> sin2_th) const {
         return 2*r/sigma(r, sin2_th) - 1;
     }
@@ -84,6 +107,7 @@ struct KerrBL : BaseMetric<KerrBL<T>, T, Spherical>{
     T g_tphi(cache_t<T> r, cache_t<T> sin2_th) const {
         return -2*alpha*r*sin2_th/sigma(r, sin2_th);
     }
+    // -----------------------------------------------------------------
 
     T g_rr(cache_t<T> r, cache_t<T> sin2_th) const {
         return sigma(r, sin2_th)/delta(r);
@@ -97,8 +121,77 @@ struct KerrBL : BaseMetric<KerrBL<T>, T, Spherical>{
         auto a_sq = xdiff::power<2>(alpha);
         return (xdiff::power<2>(r) + a_sq + 2*r*a_sq*sin2_th/sigma(r, sin2_th))*sin2_th;
     }
+};
 
 
+
+// --------- 3D Kerr in Spherical KS ----------
+
+// The 3D Kerr metric in BL (classical spherical) coordinates cannot
+// transform to Spherical KS, as the transformation mixes the time
+// components too, and the 4D metrics are required.
+// Thus, it is simpler to implement the Kerr metric in Spherical KS
+// coordinates in 3D, which also directly transforms to MKS coordinates
+// with a purely spatial transformation.
+
+/*
+On the ingoing Kerr-Schild slices, with M = 1 and z = 2r/Sigma:
+
+    g_rr = 1 + z,   g_rphi = -a (1 + z) sin^2(theta),   g_thth = Sigma,
+    g_phph = (r^2 + a^2 + z a^2 sin^2(theta)) sin^2(theta)
+
+This is regular across the horizon, and is the metric BHAC uses for coord=mks, before its relabeling of r and theta.
+*/
+template<typename T>
+struct KerrSphericalKS : BaseMetric<KerrSphericalKS<T>, T, KerrSchildSpherical>{
+    T a; // spin, with -1 <= a <= 1
+
+    using Base = BaseMetric<KerrSphericalKS<T>, T, KerrSchildSpherical>;
+    using Coords = Coordinates<KerrSchildSpherical, T>;
+
+    using Base::fill_gcov;
+
+    /// @brief Get g_ij(x)
+    void fill_gcov(MetricTensor<T, KerrSchildSpherical>& out, const Coords& x) const {
+        const T sin2_th = xdiff::power<2>(sin(x.theta()));
+        const T sig = sigma(x.r(), sin2_th);
+        const T one_z = 1 + 2*x.r()/sig;
+
+        out.raw_matrix().fill(T(0));
+        out(0, 0) = one_z;
+        out(2, 0) = -a*one_z*sin2_th;
+        out(0, 2) = out(2, 0);
+        out(1, 1) = sig;
+        out(2, 2) = (xdiff::power<2>(x.r()) + a*a + (one_z - 1)*a*a*sin2_th)*sin2_th;
+    }
+
+    /// @brief det(g_ij) = Sigma^2 sin^2(theta) (1 + z), which is never negative
+    T gcov_det(const Coords& x) const {
+        const T sin2_th = xdiff::power<2>(sin(x.theta()));
+        const T sig = sigma(x.r(), sin2_th);
+        return xdiff::power<2>(sig)*sin2_th*(1 + 2*x.r()/sig);
+    }
+
+    // ----------------- 3+1 quantities ------------------
+
+    /// @brief The lapse alpha = 1/sqrt(1 + z)
+    T lapse(const Coords& x) const {
+        const T sin2_th = xdiff::power<2>(sin(x.theta()));
+        return 1/sqrt(1 + 2*x.r()/sigma(x.r(), sin2_th));
+    }
+
+    /// @brief The contravariant shift beta^i = (z/(1 + z), 0, 0)
+    std::array<T, 3> shift(const Coords& x) const {
+        const T sin2_th = xdiff::power<2>(sin(x.theta()));
+        const T z = 2*x.r()/sigma(x.r(), sin2_th);
+        return {z/(1 + z), T(0), T(0)};
+    }
+
+    // ----------- Kerr-related functions ------------
+
+    T sigma(cache_t<T> r, cache_t<T> sin2_th) const {
+        return xdiff::power<2>(r) + a*a*(1 - sin2_th);
+    }
 };
 
 } // namespace grel
