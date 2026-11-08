@@ -29,14 +29,8 @@ struct BaseCoordSys{
 template<typename CoordSys, typename T>
 struct Coordinates;
 
-template<typename CoordSys, typename T>
-struct ParameterHolder;
-
 template<typename T, typename CoordSys, typename NewCoordSys>
 class Jacobian;
-
-template<typename CoordSys, typename T>
-using Parameters = ParameterHolder<CoordSys, param_t<T>>;
 
 /*
 Should not be Coords get_coords(const NewCoords& xB);
@@ -45,17 +39,17 @@ and the get_coords implementation fills `out` using those parameters.
 Initializing `out` inside `get_coords` cannot produce `out` with these
 requested parameters.
 */
-template<typename Coords, typename NewCoords>
-void get_coords(Coords& xA, const NewCoords& xB){
-    static_assert(sizeof(Coords) == 0, "get_coords not implemented for this coordinate transformation");
+template<typename T, typename CoordSys, typename NewCoordSys>
+void get_coords(Coordinates<CoordSys, T>& xA, const Coordinates<NewCoordSys, T>& xB){
+    static_assert(sizeof(T) == 0, "get_coords not implemented for this coordinate transformation");
 }
 
-// Only initialize any `x`'s extra parameters, not its coordinates
-template<typename T, typename CoordSys, typename NewCoordSys>
+/// @brief Get J = dxA/dxB
+template<typename T, typename CoordSys, typename NewCoordSys, typename... Args>
 void get_dxdX(
     Jacobian<T, CoordSys, NewCoordSys>& out,
     const Coordinates<NewCoordSys, T>& xB,
-    Parameters<CoordSys, T> pA);
+    Args&&... args);
 
 template<typename CoordSys, typename T>
 struct BaseCoordinates{
@@ -78,31 +72,21 @@ struct BaseCoordinates{
     }
 
     /// @brief Compute J = dx'/dx at the current coordinates
-    template<typename NewCoordSys>
-    Jacobian<T, NewCoordSys, CoordSys> dXdx(
-        const Parameters<NewCoordSys, T>& pB) const{
+    template<typename NewCoordSys, typename... Args>
+    Jacobian<T, NewCoordSys, CoordSys> dXdx(Args&&... args) const{
         
         Jacobian<T, NewCoordSys, CoordSys> out;
-        get_dxdX(out, *THIS, pB);
+        get_dxdX(out, *THIS, std::forward<Args>(args)...);
         return out;
     }
 
     std::array<T, N> data;
-    [[no_unique_address]] Parameters<CoordSys, T> params;
 };
 
 
 /// @brief Default implementation. Template-specialize the `CoordSys` for custom implementation.
 template<typename CoordSys, typename T>
 struct Coordinates : BaseCoordinates<CoordSys, T> {};
-
-
-/*
-If a coordinate system has parameters, store them in this struct,
-after template-specializing it
-*/
-template<typename CoordSys, typename T>
-struct ParameterHolder{};
 
 
 
@@ -150,27 +134,24 @@ private:
  @brief Compute J = dx/dx'
  @note Calls x(x') using get_coords(x, x');
 */
-template<typename T, typename CoordSys, typename NewCoordSys>
+template<typename T, typename CoordSys, typename NewCoordSys, typename... Args>
 void get_dxdX(
     Jacobian<T, CoordSys, NewCoordSys>& out,
     const Coordinates<NewCoordSys, T>& xB,
-    Parameters<CoordSys, T> pA
-    ){
+    Args&&... args){
     
     static constexpr size_t N = CoordSys::N;
     static_assert(NewCoordSys::N == N, "Invalid coordinate transformation");
 
     Coordinates<CoordSys, Dual<T, N>> xA{};
-    xA.params = std::move(pA);
-
     Coordinates<NewCoordSys, Dual<T, N>> xBd{};
-    xBd.params = xB.params;
+
     const SeedVec<T, N> xBs = xdiff::make_seeds<T, SD<T, N>, 1>(xB.data);
     for (size_t i = 0; i < N; ++i){
         xBd[i] = xBs[i];
     }
 
-    get_coords(xA, xBd);
+    get_coords(xA, xBd, std::forward<Args>(args)...);
 
     for_each<Fastest::Right>([&](size_t i, size_t j){
         // TODO this would be more cache-friendly if
