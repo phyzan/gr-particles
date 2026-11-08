@@ -72,26 +72,21 @@ or a Jacobian must have them set, even when its coordinate values are not used.
 struct SphericalMKS : BaseCoordSys<3> {};
 
 template<typename T>
+struct ParameterHolder<SphericalMKS, T>{
+    T h, r0;
+};
+
+template<typename T>
 struct Coordinates<SphericalMKS, T> : BaseCoordinates<SphericalMKS, T>{
 
     using Base = BaseCoordinates<SphericalMKS, T>;
 
-    Coordinates(std::array<T, 3> coords, param_t<T> H, param_t<T> R0) : Base(std::move(coords)), h(std::move(H)), r0(std::move(R0)) {
-        assert(-1 < h && h < 1 && "Invalid value for h in MKS coordinates");
-        assert(r0 >= 0 && "Invalid value for R0 in MKS coordinates");
+    Coordinates(std::array<T, 3> coords, param_t<T> H, param_t<T> R0) : Base{std::move(coords), {std::move(H), std::move(R0)}} {
+        assert(-1 < h() && h() < 1 && "Invalid value for h in MKS coordinates");
+        assert(r0() >= 0 && "Invalid value for R0 in MKS coordinates");
     }
 
     Coordinates() = default;
-
-    param_t<T> h, r0;
-
-    template<typename U>
-    Coordinates<SphericalMKS, U> cast() const{
-        Coordinates<SphericalMKS, U> res = BaseCoordinates<SphericalMKS, T>::template cast<U>();
-        res.h = this->h;
-        res.r0 = this->r0;
-        return res;
-    }
 
     T& s() {return this->data[0];}
     T& vartheta() {return this->data[1];}
@@ -100,6 +95,14 @@ struct Coordinates<SphericalMKS, T> : BaseCoordinates<SphericalMKS, T>{
     const T& s() const {return this->data[0];}
     const T& vartheta() const {return this->data[1];}
     const T& phi() const {return this->data[2];}
+
+    const auto& h() const {
+        return this->params.h;
+    }
+
+    const auto& r0() const {
+        return this->params.r0;
+    }
 };
 // ====================================
 
@@ -108,56 +111,56 @@ struct Coordinates<SphericalMKS, T> : BaseCoordinates<SphericalMKS, T>{
 // ============= Cartesian3D <-> Cylindrical3D =============
 
 template<typename T>
-void get_coords(Coordinates<Cartesian3D, T>& x, const Coordinates<Cylindrical3D, T>& xp){
-    x.x() = xp.rho() * cos(xp.phi());
-    x.y() = xp.rho() * sin(xp.phi());
-    x.z() = xp.z();
+void get_coords(Coordinates<Cartesian3D, T>& xA, const Coordinates<Cylindrical3D, T>& xB){
+    xA.x() = xB.rho() * cos(xB.phi());
+    xA.y() = xB.rho() * sin(xB.phi());
+    xA.z() = xB.z();
 }
 
 template<typename T>
-void get_coords(Coordinates<Cylindrical3D, T>& xp, const Coordinates<Cartesian3D, T>& x){
+void get_coords(Coordinates<Cylindrical3D, T>& xA, const Coordinates<Cartesian3D, T>& xB){
     /*
     rho = sqrt(x^2 + y^2)
     phi = atan2(y, x), in [0, 2pi)
     z = z
     */
-    xp.rho() = sqrt(x.x()*x.x() + x.y()*x.y());
-    xp.phi() = atan2(x.y(), x.x()); // (-pi, pi]
-    if (xp.phi() < 0){
+    xA.rho() = sqrt(xB.x()*xB.x() + xB.y()*xB.y());
+    xA.phi() = atan2(xB.y(), xB.x()); // (-pi, pi]
+    if (xA.phi() < 0){
         auto pi = lazex::constants<T>::pi();
-        xp.phi() += 2*pi;
-        if (xp.phi() >= 2*pi){ // within ~1e-16 below the x axis, 2pi + phi rounds to 2pi
-            xp.phi() -= 2*pi;
+        xA.phi() += 2*pi;
+        if (xA.phi() >= 2*pi){ // within ~1e-16 below the x axis, 2pi + phi rounds to 2pi
+            xA.phi() -= 2*pi;
         }
     }
-    xp.z() = x.z();
+    xA.z() = xB.z();
 }
 
 
 // ============= Cartesian3D <-> Spherical =============
 template<typename T>
-static void get_coords(Coordinates<Cartesian3D, T>& x, const Coordinates<Spherical, T>& xp){
-    x.x() = xp.r() * sin(xp.theta()) * cos(xp.phi());
-    x.y() = xp.r() * sin(xp.theta()) * sin(xp.phi());
-    x.z() = xp.r() * cos(xp.theta());
+static void get_coords(Coordinates<Cartesian3D, T>& xA, const Coordinates<Spherical, T>& xB){
+    xA.x() = xB.r() * sin(xB.theta()) * cos(xB.phi());
+    xA.y() = xB.r() * sin(xB.theta()) * sin(xB.phi());
+    xA.z() = xB.r() * cos(xB.theta());
 }
 
 template<typename T>
-static void get_coords(Coordinates<Spherical, T>& xp, const Coordinates<Cartesian3D, T>& x){
+static void get_coords(Coordinates<Spherical, T>& xA, const Coordinates<Cartesian3D, T>& xB){
     /*
     r = sqrt(x^2 + y^2 + z^2)
     theta = atan2(sqrt(x^2 + y^2), z), in [0, pi]
     phi = atan2(y, x), in [0, 2pi)
     */
-    const T rho = sqrt(x.x()*x.x() + x.y()*x.y());
-    xp.r() = sqrt(x.x()*x.x() + x.y()*x.y() + x.z()*x.z());
-    xp.theta() = atan2(rho, x.z()); // Unlike acos(z/r), this is accurate near the poles
-    xp.phi() = atan2(x.y(), x.x()); // (-pi, pi]
-    if (xp.phi() < 0){
+    const T rho = sqrt(xB.x()*xB.x() + xB.y()*xB.y());
+    xA.r() = sqrt(xB.x()*xB.x() + xB.y()*xB.y() + xB.z()*xB.z());
+    xA.theta() = atan2(rho, xB.z()); // Unlike acos(z/r), this is accurate near the poles
+    xA.phi() = atan2(xB.y(), xB.x()); // (-pi, pi]
+    if (xA.phi() < 0){
         auto pi = lazex::constants<T>::pi();
-        xp.phi() += 2*pi;
-        if (xp.phi() >= 2*pi){ // within ~1e-16 below the x axis, 2pi + phi rounds to 2pi
-            xp.phi() -= 2*pi;
+        xA.phi() += 2*pi;
+        if (xA.phi() >= 2*pi){ // within ~1e-16 below the x axis, 2pi + phi rounds to 2pi
+            xA.phi() -= 2*pi;
         }
     }
 }
@@ -196,33 +199,34 @@ T vartheta_of(const T theta, const param_t<T> h){
 
 /// @brief Compute x(x')
 template<typename T>
-void get_coords(Coordinates<Spherical, T>& x, const Coordinates<SphericalMKS, T>& xp){
-    x.r() = xp.r0 + exp(xp.s());
-    x.theta() = xp.vartheta() + xp.h/2 * sin(2*xp.vartheta());
-    x.phi() = xp.phi();
+void get_coords(Coordinates<Spherical, T>& xA, const Coordinates<SphericalMKS, T>& xB){
+    xA.r() = xB.r0() + exp(xB.s());
+    xA.theta() = xB.vartheta() + xB.h()/2 * sin(2*xB.vartheta());
+    xA.phi() = xB.phi();
 }
 
 
 ///@brief Compute x'(x)
 template<typename T>
-void get_coords(Coordinates<SphericalMKS, T>& xp, const Coordinates<Spherical, T>& x){
-    xp.s() = log(x.r() - xp.r0);
-    xp.vartheta() = mks::detail::vartheta_of(x.theta(), xp.h);
-    xp.phi() = x.phi();
+void get_coords(Coordinates<SphericalMKS, T>& xA, const Coordinates<Spherical, T>& xB){
+    xA.s() = log(xB.r() - xA.r0());
+    xA.vartheta() = mks::detail::vartheta_of(xB.theta(), xA.h());
+    xA.phi() = xB.phi();
 }
 
 /// @brief Compute J = dx{mks}/dx'{sph}. Faster than the Dual overload, which would pass Duals through get_coords
 template<typename T>
-void get_dxdX(Jacobian<T, SphericalMKS, Spherical>& jac, const Coordinates<Spherical, T>& x_sph, Coordinates<SphericalMKS, T> x_mks){
+void get_dxdX(Jacobian<T, SphericalMKS, Spherical>& jac, const Coordinates<Spherical, T>& x_sph, Parameters<SphericalMKS, T> p_mks){
     // Computing the inverse jacobian first.
 
-    // `x_sph` has the requested spherical coordinates,
-    // but `x_mks`'s coordinates are garbage, but has specific `h` and `r0`
+    // `x_sph` has the requested spherical coordinates
+    Coordinates<SphericalMKS, T> x_mks{};
+    x_mks.params = std::move(p_mks);
     get_coords(x_mks, x_sph); // Now `x_mks` is complete
     jac.raw_matrix().fill(T(0));
 
     jac(0, 0) = exp(-x_mks.s());
-    jac(1, 1) = 1/(1 + x_mks.h*cos(2*x_mks.vartheta()));
+    jac(1, 1) = 1/(1 + x_mks.h()*cos(2*x_mks.vartheta()));
     jac(2, 2) = 1;
 }
 

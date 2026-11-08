@@ -70,6 +70,11 @@ struct constant_type_getter<xdiff::Dual<T, GD, Order>>{
     using type = T;
 };
 
+template<typename T, typename GD, int Order>
+struct constant_type_getter<xdiff::Seed<T, GD, Order>>{
+    using type = T;
+};
+
 } // namespace grel::detail
 
 template<typename T>

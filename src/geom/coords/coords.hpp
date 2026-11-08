@@ -29,29 +29,33 @@ struct BaseCoordSys{
 template<typename CoordSys, typename T>
 struct Coordinates;
 
-
+template<typename CoordSys, typename T>
+struct ParameterHolder;
 
 template<typename T, typename CoordSys, typename NewCoordSys>
 class Jacobian;
 
+template<typename CoordSys, typename T>
+using Parameters = ParameterHolder<CoordSys, param_t<T>>;
+
 /*
-Should not be Coords get_coords(const NewCoords& xp);
+Should not be Coords get_coords(const NewCoords& xB);
 because Coords& allows for `out` to be initialized with extra parameters
 and the get_coords implementation fills `out` using those parameters.
 Initializing `out` inside `get_coords` cannot produce `out` with these
 requested parameters.
 */
 template<typename Coords, typename NewCoords>
-void get_coords(Coords& x, const NewCoords& xp){
+void get_coords(Coords& xA, const NewCoords& xB){
     static_assert(sizeof(Coords) == 0, "get_coords not implemented for this coordinate transformation");
 }
 
-// `x` may contain garbage coordinates
+// Only initialize any `x`'s extra parameters, not its coordinates
 template<typename T, typename CoordSys, typename NewCoordSys>
 void get_dxdX(
-    Jacobian<T, CoordSys, NewCoordSys>& jac,
-    const Coordinates<NewCoordSys, T>& xp,
-    Coordinates<CoordSys, T> x);
+    Jacobian<T, CoordSys, NewCoordSys>& out,
+    const Coordinates<NewCoordSys, T>& xB,
+    Parameters<CoordSys, T> pA);
 
 template<typename CoordSys, typename T>
 struct BaseCoordinates{
@@ -73,48 +77,18 @@ struct BaseCoordinates{
         return data[i];
     }
 
-    /// @brief Compute J = dx'/dx at these coordinates. `xp` may contain garbage coordinates, only its parameters are used
+    /// @brief Compute J = dx'/dx at the current coordinates
     template<typename NewCoordSys>
     Jacobian<T, NewCoordSys, CoordSys> dXdx(
-        const Coordinates<NewCoordSys, T>& xp) const{
+        const Parameters<NewCoordSys, T>& pB) const{
         
         Jacobian<T, NewCoordSys, CoordSys> out;
-        get_dxdX(out, *THIS, xp);
+        get_dxdX(out, *THIS, pB);
         return out;
     }
 
-    /// @brief Compute J = dx/dx' at these coordinates. `xp` may contain garbage coordinates, only its parameters are used
-    template<typename NewCoordSys>
-    Jacobian<T, CoordSys, NewCoordSys> dxdX(
-        Coordinates<NewCoordSys, T> xp) const{
-        
-        // Is it faster to invert the matrix
-        // or call the get_dxdX of the inverse transformation ?
-
-        // Possibly inverting the matrix is faster, because the inverse
-        // transformation can have calls to math libraries.
-        // Here however, we use the inverse transformation,
-        // because to do it using inverting the matrix can be done
-        // simply by calling jac.inv();
-        // In any case, derived classes can override this
-
-        get_coords(xp, *THIS);
-        return xp.dXdx(*THIS);
-    }
-
-    // ----------------- Can override these -------------------
-
-    ///@brief Override if `Coordinates<Coordsys, T>` is template-specialized
-    template<typename U>
-    Coordinates<CoordSys, U> cast() const {
-        Coordinates<CoordSys, U> res;
-        for (size_t i = 0; i < CoordSys::N; ++i){
-            res.data[i] = data[i];
-        }
-        return res;
-    }
-
     std::array<T, N> data;
+    [[no_unique_address]] Parameters<CoordSys, T> params;
 };
 
 
@@ -123,6 +97,12 @@ template<typename CoordSys, typename T>
 struct Coordinates : BaseCoordinates<CoordSys, T> {};
 
 
+/*
+If a coordinate system has parameters, store them in this struct,
+after template-specializing it
+*/
+template<typename CoordSys, typename T>
+struct ParameterHolder{};
 
 
 
@@ -172,31 +152,32 @@ private:
 */
 template<typename T, typename CoordSys, typename NewCoordSys>
 void get_dxdX(
-    Jacobian<T, CoordSys, NewCoordSys>& jac,
-    const Coordinates<NewCoordSys, T>& xp,
-    Coordinates<CoordSys, T> x // may contain garbage coordinates
+    Jacobian<T, CoordSys, NewCoordSys>& out,
+    const Coordinates<NewCoordSys, T>& xB,
+    Parameters<CoordSys, T> pA
     ){
-    
     
     static constexpr size_t N = CoordSys::N;
     static_assert(NewCoordSys::N == N, "Invalid coordinate transformation");
-    Coordinates<CoordSys, Dual<T, N>> x_d = x.template cast<Dual<T, N>>();
-    Coordinates<NewCoordSys, Dual<T, N>> xp_d = xp.template cast<Dual<T, N>>();
-        
-    const SeedVec<T, N> xp_seeds = xdiff::make_seeds<T, SD<T, N>, 1>(xp.data);
+
+    Coordinates<CoordSys, Dual<T, N>> xA{};
+    xA.params = std::move(pA);
+
+    Coordinates<NewCoordSys, Dual<T, N>> xBd{};
+    xBd.params = xB.params;
+    const SeedVec<T, N> xBs = xdiff::make_seeds<T, SD<T, N>, 1>(xB.data);
     for (size_t i = 0; i < N; ++i){
-        xp_d[i] = xp_seeds[i];
+        xBd[i] = xBs[i];
     }
 
-    get_coords(x_d, xp_d);
+    get_coords(xA, xBd);
 
     for_each<Fastest::Right>([&](size_t i, size_t j){
         // TODO this would be more cache-friendly if
         // the jacobian was row-major
-        jac(i, j) = x_d[i].grad()[j];
+        out(i, j) = xA[i].grad()[j];
     }, N, N);
 }
-
 
 
 } // namespace grel
