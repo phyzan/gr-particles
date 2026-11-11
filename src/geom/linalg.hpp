@@ -186,5 +186,4 @@ void fill_levi_civita(FTensor<T, Rank, NDIM>& out){
     detail::fill_levi_civita_impl<T, Rank, NDIM>(out, std::make_index_sequence<Rank>{});
 }
 
-    
 } // namespace grel::linalg

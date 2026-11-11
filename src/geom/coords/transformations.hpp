@@ -145,4 +145,13 @@ void get_dxdX(Jacobian<T, ModifiedKerrSchild, KerrSchildSpherical>& jac, const C
     jac(2, 2) = 1;
 }
 
+/// @brief Compute J = dx{sph}/dx'{mks} = diag(e^s, 1 + h cos(2 vartheta), 1). Unlike the inverse, needs no root-finding
+template<typename T, typename U>
+void get_dxdX(Jacobian<T, KerrSchildSpherical, ModifiedKerrSchild>& jac, const Coordinates<ModifiedKerrSchild, T>& x_mks, const U h, const U /*r0*/){
+    jac.raw_matrix().fill(T(0));
+    jac(0, 0) = exp(x_mks.s());
+    jac(1, 1) = 1 + h*cos(2*x_mks.vartheta());
+    jac(2, 2) = 1;
+}
+
 } // namespace grel

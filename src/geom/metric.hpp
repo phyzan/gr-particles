@@ -26,6 +26,28 @@ public:
         return mat(i, j);
     }
 
+    /// @brief g_ij f^i h^j on a covariant metric (or g^ij f_i h_j on a contravariant one)
+    T contract_with(const std::array<T, N>& f_cont, const std::array<T, N>& g_cont) const {
+        std::array<T, N> fcov;
+        this->lower(fcov, f_cont);
+
+        T res{0};
+        for (size_t i = 0; i < N; ++i){
+            res += fcov[i] * g_cont[i];
+        }
+        return res;
+    }
+
+    /// @brief f_i = g_ij f^j. Call on a covariant metric (from fill_gcov)
+    void lower(std::array<T, N>& f_cov, const std::array<T, N>& f_cont) const {
+        this->mat_vec(f_cov, f_cont);
+    }
+
+    /// @brief f^i = g^ij f_j. Call on a contravariant metric (from fill_gcont)
+    void raise(std::array<T, N>& f_cont, const std::array<T, N>& f_cov) const {
+        this->mat_vec(f_cont, f_cov);
+    }
+
     const FArray2D<T, N, N>& raw_matrix() const {
         return mat;
     }
@@ -35,6 +57,15 @@ public:
     }
 
 private:
+    // out_i = mat_ij in_j. `out` is overwritten, so it must not alias `in`
+    void mat_vec(std::array<T, N>& out, const std::array<T, N>& in) const {
+        out.fill(T(0));
+        // i fastest, to walk the column-major `mat` contiguously
+        for_each<Fastest::Left>([&](const int i, const int j){
+            out[i] += mat(i, j) * in[j];
+        }, N, N);
+    }
+
     // Storing as column-major since many codes use this convention
     // and this way it can be directly passed here
     FArray2D<T, N, N> mat;

@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <utils.hpp>
 
 namespace oct{
@@ -71,6 +72,10 @@ public:
         return values_.view();
     }
 
+    FView4D<const double> values(const int leaf) const OCT_LIFETIMEBOUND {
+        return const_cast<TopologicalGroup*>(this)->values(leaf);
+    }
+
     const std::vector<std::string>& names() const {
         return names_;
     }
@@ -79,12 +84,12 @@ public:
         return topology_;
     }
 
-    size_t var_idx(std::string_view name) const {
+    int var_idx(std::string_view name) const {
         auto it = var_map_.find(name);
         if (it == var_map_.end()){
             throw std::out_of_range("Unknown variable: " + std::string(name));
         }
-        return it->second;
+        return static_cast<int>(it->second);
     }
 
     size_t nvars() const {
@@ -96,6 +101,11 @@ public:
     // Valid for the lifetime of the group. OctreeInterp allocates each group only once
     FView5D<double> values() OCT_LIFETIMEBOUND {
         return values_.view();
+    }
+
+    FView4D<double> values(const int leaf) OCT_LIFETIMEBOUND {
+        assert((leaf >= 0 && leaf < this->values_.shape(4)) && "Leaf index out of bounds");
+        return FView4D<double>{values_.ptr(0, 0, 0, 0, leaf), values_.shape(0), values_.shape(1), values_.shape(2), values_.shape(3)};
     }
 
     void add_name(std::string name){
@@ -208,6 +218,37 @@ public:
         return node.leaf;        
     }
 
+
+    std::array<double, 3> coords(const std::array<int, 3>& idx, const Leaf& meshblock, const IndexType& topology) const {
+        const std::array<double, 3> dx = this->dx(meshblock.amr_lvl);
+        return this->impl_coords(topology, meshblock.xmin, dx, idx);
+    }
+
+    /// @brief f(i, j, k, {coords}, {dx}) over every point of `topology` in the block (meshblock + topology per direction)
+    template<typename F>
+    void for_ijk_coords(F&& f, const Leaf& meshblock, const IndexType topology) const {
+        const std::array<double, 3> dx = this->dx(meshblock.amr_lvl);
+        const IndexType lims = this->npoints(topology);
+        ndspan::for_each<Fastest::Left>([&](const int i, const int j, const int k){
+            const std::array<double, 3> coords = this->impl_coords(topology, meshblock.xmin, dx, {i, j, k});
+            f(i, j, k, coords, dx);
+        }, lims[0], lims[1], lims[2]);
+    }
+
+    /// @brief f(i, j, k) over every point of `topology` in a block (meshblock + topology per direction)
+    template<typename F>
+    void for_ijk(F&& f, const IndexType topology) const {
+        const IndexType lims = this->npoints(topology);
+        ndspan::for_each<Fastest::Left>([&](const int i, const int j, const int k){
+            f(i, j, k);
+        }, lims[0], lims[1], lims[2]);
+    }
+
+    /// @brief Points per direction in a block for `topology`, e.g. meshblock + 1 along a face normal
+    IndexType npoints(const IndexType& topology) const {
+        return {meshblock_[0] + topology[0], meshblock_[1] + topology[1], meshblock_[2] + topology[2]};
+    }
+
     std::array<int, 3> meshblock() const {
         return meshblock_;
     }
@@ -240,6 +281,16 @@ public:
     }
 
 private:
+
+    std::array<double, 3> impl_coords(const IndexType& topology, const std::array<double, 3>& xmin, const std::array<double, 3>& dx, const std::array<int, 3>& idx) const {
+        std::array<double, 3> out;
+        for (int d = 0; d < 3; ++d){
+            const int tp  = topology[d];
+            assert((tp == 0 || tp == 1) && "Invalid IndexType");
+            out[d] = xmin[d] + (1 - tp) * dx[d] / 2 + idx[d] * dx[d];
+        }
+        return out;
+    }
 
     /*
     Assumes the root blocks are arranged in Fortran order (SFC_ON_BASE undefined)
@@ -389,7 +440,16 @@ public:
         return group->values();
     }
 
+    FView4D<double> values(IndexType topology, int leaf) & OCT_LIFETIMEBOUND {
+        if (!allocated_){
+            throw std::logic_error("values() called before allocate_data()");
+        }
+        TopologicalGroup* group = this->try_find_group(topology);
+        return group->values(leaf);
+    }
+
     FView5D<double> values(IndexType topology) && = delete; // The view would dangle at the end of the expression
+    FView4D<double> values(IndexType topology, int leaf) && = delete;
 
     bool allocated() const {
         return allocated_;
