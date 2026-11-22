@@ -1,3 +1,6 @@
 [submodule "external/odecraft"]
 	path = external/odecraft
 	url = https://github.com/phyzan/odecraft
+[submodule "external/diffeo"]
+	path = external/diffeo
+	url = https://github.com/phyzan/diffeo

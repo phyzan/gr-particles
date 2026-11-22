@@ -1,11 +1,6 @@
 #pragma once
 
 
-#include "geom/coords/KSCoords.hpp"
-#include "geom/coords/transformations.hpp"
-#include "geom/linalg.hpp"
-#include "geom/metric.hpp"
-#include "geom/spacetime/BlockHole3D.hpp"
 #include <array>
 #include <bit>
 #include <cmath>
@@ -19,9 +14,12 @@
 #include <vector>
 
 #include <interp/Octree.hpp>
+#include <diffeo/diffeo.hpp>
 
 
 namespace oct::bhac{
+
+    using namespace geom;
 
 namespace detail{
 
@@ -150,7 +148,7 @@ public:
             throw std::domain_error("The MKS parameter h must satisfy |h| < 1");
         }
         std::ifstream file = this->init_grid();
-        metric_ = grel::KerrSphericalKS<double>{.alpha = this->spin()};
+        metric_ = adm::KerrSphericalKS<double>{.alpha = this->spin()};
 
         // Adds the cell-centered fields and the face-centered magnetic field
         this->read_datfile_fields();
@@ -240,7 +238,7 @@ public:
 
     /// @brief The spatial metric of the snapshot, in spherical KS coordinates. The grid is in MKS coordinates,
     /// r = r0 + e^s and theta = vartheta + (h/2) sin(2 vartheta), with h = mks_h() and r0 = mks_r0()
-    const grel::KerrSphericalKS<double>& metric() const {
+    const adm::KerrSphericalKS<double>& metric() const {
         return metric_;
     }
 
@@ -378,25 +376,32 @@ private:
         const double gamma = eqpar_[gamma_idx];
         const double gm1_over_g = (gamma - 1) / gamma;
 
-        FTensor<double, 3, 3> epsilon;
-        linalg::fill_levi_civita<double, 3, 3>(epsilon);
+        // TODO: epsilon is not a tensor, sqrt(g) * epsilon is. Diffeo should safeguard this at compile-time in the future.
+        Tensor<double, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>> epsilon;
+        linalg::fill_levi_civita<3, 3>(epsilon);
+
+        // Not i, j, k: inside the cell loop below those are the int cell indices, and a tensor
+        // called with ints is plain (bounds-checked) element access, not an einsum.
+        Idx<0> ii; Idx<1> jj; Idx<2> kk;
 
         // (a × b)_i = sqrt(γ) [ijk] a^j b^k, covariant
-        const auto cross = [&epsilon](std::array<double, 3>& out, const double sqrt_g, const std::array<double, 3>& a, const std::array<double, 3>& b){
-            out.fill(0);
-            for (int i = 0; i < 3; ++i){
-                for_each<Fastest::Left>([&](const int j, const int k){
-                    // epsilon(j, k, i) = epsilon(i, j, k), in the order that walks `epsilon` contiguously
-                    out[i] += sqrt_g * epsilon(j, k, i) * a[j] * b[k];
-                }, 3, 3);
-            }
-        };
+        // const auto cross = [&epsilon](std::array<double, 3>& out, const double sqrt_g, const std::array<double, 3>& a, const std::array<double, 3>& b){
+        //     out.fill(0);
+        //     for (int i = 0; i < 3; ++i){
+        //         for_each<Fastest::Left>([&](const int j, const int k){
+        //             // epsilon(j, k, i) = epsilon(i, j, k), in the order that walks `epsilon` contiguously
+        //             out[i] += sqrt_g * epsilon(j, k, i) * a[j] * b[k];
+        //         }, 3, 3);
+        //     }
+        // };
 
         const auto sqrt_gamma = [this](const std::array<double, 3>& x){
             return this->sqrt_gamma_mks(Coordinates<ModifiedKerrSchild, double>{x});
         };
 
-        MetricTensor<double, ModifiedKerrSchild> gcov, gcont;
+
+        MetricTensor<double, ModifiedKerrSchild> gcov;
+        InverseMetricTensor<double, ModifiedKerrSchild> gcont;
         const Grid& grid = *this->grid();
         const int leaf_count = static_cast<int>(grid.leaves().size());
         for (int l = 0; l < leaf_count; ++l){
@@ -404,13 +409,15 @@ private:
             grid.for_ijk_coords([&](const int i, const int j, const int k, const std::array<double, 3>& center, const std::array<double, 3>& dx){
                 const Coordinates<ModifiedKerrSchild, double> x{detail::barycenter(center, dx, sqrt_gamma)};
                 this->fill_gcov_mks(gcov, x);
-                linalg::invert_mat(gcont.raw_matrix(), gcov.raw_matrix());
+
+                gcov.get_inverse(gcont);
                 const double sqrt_g = this->sqrt_gamma_mks(x);
 
-                std::array<double, 3> s, b;
+                Vector<double, 3> b;
+                CoVector<double, 3> s;
                 for (int d = 0; d < 3; ++d){
-                    s[d] = block(i, j, k, s_idx[d]);
-                    b[d] = block(i, j, k, b_idx[d]);
+                    s(d) = block(i, j, k, s_idx[d]);
+                    b(d) = block(i, j, k, b_idx[d]);
                 }
                 const double xi = block(i, j, k, xi_idx);
 
@@ -421,36 +428,36 @@ private:
                 block(i, j, k, rho_idx) = rho;
                 block(i, j, k, p_idx) = std::max((xi / (lfac * lfac) - rho) * gm1_over_g, 0.0);
 
-                std::array<double, 3> v, tmp;
+                Vector<double, 3> v;
                 if (efield_in_file){
-                    std::array<double, 3> e;
+                    Vector<double, 3> e; // E^k
                     for (int d = 0; d < 3; ++d){
-                        e[d] = block(i, j, k, e_idx[d]);
-                    }
-                    cross(tmp, sqrt_g, e, b);
-                    for (int d = 0; d < 3; ++d){
-                        tmp[d] = (s[d] - tmp[d]) / xi; // v_i
-                    }
-                    gcont.raise(v, tmp);
-                }
-                else{
-                    const double sb = s[0]*b[0] + s[1]*b[1] + s[2]*b[2]; // S_i B^i, no metric
-                    const double bsq = gcov.contract_with(b, b);
-                    gcont.raise(tmp, s); // S^i
-                    for (int d = 0; d < 3; ++d){
-                        v[d] = (tmp[d] + sb * b[d] / xi) / (xi + bsq);
+                        e(d) = block(i, j, k, e_idx[d]);
                     }
 
-                    std::array<double, 3> e;
-                    cross(tmp, sqrt_g, v, b); // (v × B)_i, and E_i = -(v × B)_i
-                    gcont.raise(e, tmp);
+                    CoVector<double, 3> e_x_b; // (e cross b)_i
+                    e_x_b(ii) = sqrt_g * epsilon(ii, jj, kk) * e(jj) * b(kk);
+
+                    v(ii) = gcont(ii, jj) * (1/xi) * (s(jj) - e_x_b(jj));
+                }else{
+                    const double sb = s(ii) * b(ii); // s_i * b^i
+                    const double bsq = gcov(ii, jj) * b(ii) * b(jj);
+                    Vector<double, 3> s_up;
+                    s_up(ii) = gcont(ii, jj) * s(jj);
+                    v(ii) = (1/(xi + bsq)) * (s_up(ii) + sb/xi * b(ii));
+
+                    Vector<double, 3> e;
+                    CoVector<double, 3> co_e; // E_i = -(v cross b)_i
+                    co_e(ii) = - sqrt_g * epsilon(ii, jj, kk) * v(jj) * b(kk);
+                    e(ii) = gcont(ii, jj) * co_e(jj); // E^i
+
                     for (int d = 0; d < 3; ++d){
-                        block(i, j, k, e_idx[d]) = -e[d];
+                        block(i, j, k, e_idx[d]) = e(d);
                     }
                 }
 
                 for (int d = 0; d < 3; ++d){
-                    block(i, j, k, v_idx[d]) = v[d];
+                    block(i, j, k, v_idx[d]) = v(d);
                 }
             }, grid.leaves()[l], {0, 0, 0});
         }
@@ -489,7 +496,7 @@ private:
     size_t ncells_;
     size_t nfaces_;
     std::vector<double> eqpar_; // BHAC's equation parameters, from the .dat
-    grel::KerrSphericalKS<double> metric_;
+    adm::KerrSphericalKS<double> metric_;
     double mks_h_;  // BHAC's coordpar(h_)
     double mks_r0_; // BHAC's coordpar(R0_)
 
