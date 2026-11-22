@@ -1,6 +1,7 @@
 #pragma once
 
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -15,12 +16,14 @@
 #include <vector>
 
 #include <interp/Octree.hpp>
+#include <pusher/odesys.hpp>
 #include <diffeo/diffeo.hpp>
+
 
 
 namespace oct::bhac{
 
-    using namespace geom;
+using namespace geom;
 
 namespace detail{
 
@@ -151,14 +154,29 @@ public:
         std::ifstream file = this->init_grid();
         metric_ = adm::KerrMKS3D<double>{{}, this->spin(), mks_h_, mks_r0_};
 
-        // Adds the cell-centered fields and the face-centered magnetic field
-        this->read_datfile_fields();
+        // The names of the .dat's cell-centred fields. Resistive runs have E among them, as E^i
+        this->read_datfile_names();
+        const bool rmhd = this->file_has("e_1");
 
-        // Adding the rest of the cell-centered variables
-        // which are derived from the ones in the dat file, but are not there
+        /*
+        The stored fields. Without LOAD_ALL_DATA, only those the particle pusher needs: the contravariant
+        magnetic field B^i and the covariant electric field E_i. The rest of the .dat is read one block at
+        a time, to derive E_i, and is not kept.
+        */
+#ifdef LOAD_ALL_DATA
+        // The .dat's cell-centred fields, in file order, and then its face-centred magnetic field
+        for (const std::string& name : file_names_){
+            this->add_field(name, {0, 0, 0});
+        }
+        for (int s = 0; s < this->nws_; ++s){
+            IndexType topology{0, 0, 0};
+            topology[s] = 1; // bs(s+1) sits on the faces normal to direction s
+            this->add_field("bs^" + std::to_string(s + 1), topology); // BHAC's staggered B^i, bs1_, bs2_, bs3_
+        }
+
+        // The rest of the cell-centered variables, which are derived from the ones in the .dat
         this->add_field("rho", {0, 0, 0}); // rest-mass density, in the fluid frame
         this->add_field("p", {0, 0, 0});   // gas pressure
-
         /*
         Contravariant 3-velocity v^i of the fluid, measured by the Eulerian observer.
         It is tangent to the slice (v^0 = 0). BHAC's primitive u^i is Γ v^i, not v^i.
@@ -172,61 +190,67 @@ public:
         this->add_field("v^1", {0, 0, 0});
         this->add_field("v^2", {0, 0, 0});
         this->add_field("v^3", {0, 0, 0});
-
-        // Covariant electric field E_i. Resistive runs have it in the .dat as E^i (BHAC's e1, e2, e3),
-        // registered as e_1, e_2, e_3 by read_datfile_fields and lowered in place by fill_derived_fields
-        bool rmhd = false;
-        try {
+        if (!rmhd){ // in resistive runs, e_i is already among the .dat's fields
             this->add_field("e_1", {0, 0, 0});
             this->add_field("e_2", {0, 0, 0});
             this->add_field("e_3", {0, 0, 0});
-        } catch (const DublicateFieldError& /**/) {
-            // Already there, no need to do anything
-            // Most likely because of resistive grmhd
-            rmhd = true;
         }
-        
+#else
+        this->add_field("b^1", {0, 0, 0});
+        this->add_field("b^2", {0, 0, 0});
+        this->add_field("b^3", {0, 0, 0});
+        this->add_field("e_1", {0, 0, 0});
+        this->add_field("e_2", {0, 0, 0});
+        this->add_field("e_3", {0, 0, 0});
+#endif
+
         this->allocate_data();
 
-        // ------------ Fill in the data from the .dat file ------------
+        // ------------ Read the .dat, one block at a time ------------
         // Each leaf block is stored as [cells (nx, nw)][faces (nx+1, nws)], so the blocks' cells are not
-        // contiguous in the file, and every read below seeks to its own offset.
+        // contiguous in the file, and every read below seeks to its own offset. The cells of a block are
+        // read into w(i, j, k, var), with var in file order, from which the stored fields are taken or derived.
         const auto cell_bytes = static_cast<std::streamoff>(8 * ncells_ * nw_);
         const auto face_bytes = static_cast<std::streamoff>(8 * nfaces_); // one staggered component
         const std::streamoff block_bytes = cell_bytes + nws_ * face_bytes;
 
-        // --------------- Fill cell-centered data-------------------
-        FView5D<double> data = this->values({0, 0, 0});
-        for (size_t b = 0; b < data.shape(4); ++b){
-            file.seekg(b * block_bytes);
-            detail::read_raw(file, data.ptr(0, 0, 0, 0, b), ncells_ * nw_);
-        }
-
-        // ------------- Fill staggered data ---------------
+        const std::array<int, 3> mb = this->grid()->meshblock();
+        std::vector<double> w_buffer(ncells_ * nw_);
+        const FView4D<const double> w(w_buffer.data(), mb[0], mb[1], mb[2], nw_);
+#ifdef LOAD_ALL_DATA
+        const TopologicalGroup* cells = this->find_group({0, 0, 0});
         // BHAC pads each face array to (nx+1)^3, with an unused index 0 in its cell-centred
         // directions (cell c is stored at c + 1), so the faces are copied over.
-        const std::array<int, 3> mb = this->grid()->meshblock();
         std::vector<double> faces(this->nfaces_);
         const FView3D<const double> ws(faces.data(), mb[0] + 1, mb[1] + 1, mb[2] + 1);
-
-        for (int s = 0; s < this->nws_; ++s){
-            IndexType tp{}; // Zero-initialized
-            tp[s] = 1;
-            FView5D<double> data = this->values(tp);
-            for (size_t b = 0; b < data.shape(4); ++b){
-                file.seekg(b * block_bytes + cell_bytes + s * face_bytes);
+#endif
+        const FieldIdx idx = this->field_idx(rmhd);
+        const int leaf_count = static_cast<int>(this->grid()->leaves().size());
+        for (int l = 0; l < leaf_count; ++l){
+            file.seekg(l * block_bytes);
+            detail::read_raw(file, w_buffer.data(), w_buffer.size());
+            FView4D<double> block = this->values({0, 0, 0}, l);
+#ifdef LOAD_ALL_DATA
+            for (int q = 0; q < this->nw_; ++q){ // var q is contiguous in both, as i, j, k run faster
+                std::copy_n(w.ptr(0, 0, 0, q), ncells_, block.ptr(0, 0, 0, cells->var_idx(file_names_[q])));
+            }
+            for (int s = 0; s < this->nws_; ++s){
+                IndexType tp{}; // Zero-initialized
+                tp[s] = 1;
+                FView4D<double> stag = this->values(tp, l);
+                file.seekg(l * block_bytes + cell_bytes + s * face_bytes);
                 detail::read_raw(file, faces.data(), faces.size());
                 ndspan::for_each<ndspan::Fastest::Left>(
                     [&](const int i, const int j, const int k){
-                        data(i, j, k, 0, b) = ws(i + 1 - tp[0], j + 1 - tp[1], k + 1 - tp[2]); // bs(s+1) is var 0
-                    }, data.shape(0), data.shape(1), data.shape(2));
+                        stag(i, j, k, 0) = ws(i + 1 - tp[0], j + 1 - tp[1], k + 1 - tp[2]); // bs(s+1) is var 0
+                    }, stag.shape(0), stag.shape(1), stag.shape(2));
             }
+#endif
+            this->fill_derived_fields(block, w, l, idx, rmhd);
         }
         if (!file){
             throw std::runtime_error("Failed reading " + datfile);
         }
-
-        this->fill_derived_fields(rmhd);
     }
 
     double time() const {
@@ -323,41 +347,74 @@ private:
         return file;
     }
 
-    // Does not allocate, only adds the fields in the dat files as name + topology
-    void read_datfile_fields(){
-        std::vector<std::string> wnames; // the file's cell-centred variables, in file order
-        std::istringstream wnames_list(par_.str("wnames"));
-        for (std::string name; wnames_list >> name;){
-            wnames.push_back(name);
-        }
-        if (std::cmp_not_equal(nw_ ,wnames.size())){
-            throw std::runtime_error(datfile_ + " has nw = " + std::to_string(nw_) + ", but wnames in " + parfile_ + " lists " + std::to_string(wnames.size()));
-        }
-        // ---------- fields, grouped by topology ----------
-        // Groups are created in order of first appearance, so data[0] starts with the file's
-        // cell-centred fields (in file order) and data[1 + s] with bs(s+1)
-
-        // The file's vector components, renamed with the position of their index. In resistive runs,
-        // e1, e2, e3 are E^i in the file, which fill_derived_fields lowers in place
+    // The .dat's cell-centred fields, in file order, with its vector components renamed by the position of their index
+    void read_datfile_names(){
+        // In resistive runs, e1, e2, e3 are E^i in the file, which fill_derived_fields stores as E_i
         static const std::unordered_map<std::string, std::string> renamed{
             {"s1", "s_1"}, {"s2", "s_2"}, {"s3", "s_3"},
             {"b1", "b^1"}, {"b2", "b^2"}, {"b3", "b^3"},
             {"e1", "e_1"}, {"e2", "e_2"}, {"e3", "e_3"},
         };
-        for (const std::string& name : wnames){
+        std::istringstream wnames_list(par_.str("wnames"));
+        for (std::string name; wnames_list >> name;){
             const auto it = renamed.find(name);
-            this->add_field(it == renamed.end() ? name : it->second, {0, 0, 0});
+            file_names_.push_back(it == renamed.end() ? name : it->second);
         }
-        for (int s = 0; s < this->nws_; ++s){
-            IndexType topology{0, 0, 0};
-            topology[s] = 1; // bs(s+1) sits on the faces normal to direction s
-            this->add_field("bs^" + std::to_string(s + 1), topology); // BHAC's staggered B^i, bs1_, bs2_, bs3_
+        if (std::cmp_not_equal(nw_, file_names_.size())){
+            throw std::runtime_error(datfile_ + " has nw = " + std::to_string(nw_) + ", but wnames in " + parfile_ + " lists " + std::to_string(file_names_.size()));
         }
     }
 
+    bool file_has(const std::string& name) const {
+        return std::ranges::find(file_names_, name) != file_names_.end();
+    }
+
+    // The index of `name` among the .dat's cell-centred fields
+    int file_idx(const std::string& name) const {
+        const auto it = std::ranges::find(file_names_, name);
+        if (it == file_names_.end()){
+            throw std::runtime_error(datfile_ + " has no field '" + name + "' (wnames in " + parfile_ + ")");
+        }
+        return static_cast<int>(it - file_names_.begin());
+    }
+
+    // Where fill_derived_fields reads its inputs, in the block w of the .dat, and writes its outputs, in a stored block
+    struct FieldIdx{
+        std::array<int, 3> s, b, e;      // S_i, B^i and, in resistive runs, E^i, in w
+        int xi;                 // in w
+        std::array<int, 3> b_out, e_out; // B^i and E_i, stored
+#ifdef LOAD_ALL_DATA
+        int d, lfac;            // in w
+        std::array<int, 3> v_out;// stored
+        int rho_out, p_out;     // stored
+#endif
+    };
+
+    FieldIdx field_idx(const bool efield_in_file) const {
+        const TopologicalGroup* group = this->find_group({0, 0, 0});
+        FieldIdx idx;
+        idx.s = {this->file_idx("s_1"), this->file_idx("s_2"), this->file_idx("s_3")};
+        idx.b = {this->file_idx("b^1"), this->file_idx("b^2"), this->file_idx("b^3")};
+        if (efield_in_file){
+            idx.e = {this->file_idx("e_1"), this->file_idx("e_2"), this->file_idx("e_3")};
+        }
+        idx.xi = this->file_idx("xi");
+        idx.b_out = {group->var_idx("b^1"), group->var_idx("b^2"), group->var_idx("b^3")};
+        idx.e_out = {group->var_idx("e_1"), group->var_idx("e_2"), group->var_idx("e_3")};
+#ifdef LOAD_ALL_DATA
+        idx.d = this->file_idx("d");
+        idx.lfac = this->file_idx("lfac");
+        idx.v_out = {group->var_idx("v^1"), group->var_idx("v^2"), group->var_idx("v^3")};
+        idx.rho_out = group->var_idx("rho");
+        idx.p_out = group->var_idx("p");
+#endif
+        return idx;
+    }
+
     /*
-    Fills rho, p, v^i and E_i at every cell, from BHAC's D = Γρ, S_i (covariant), B^i (contravariant),
-    Γ = lfac and ξ = Γ²ρh, and in resistive runs E^i. BHAC stores none of them densitized by sqrt(γ).
+    Fills the stored B^i and E_i of the leaf block `block`, from the block w of the .dat, and with LOAD_ALL_DATA
+    also rho, p and v^i. The inputs are BHAC's D = Γρ, S_i (covariant), B^i (contravariant), Γ = lfac and
+    ξ = Γ²ρh, and in resistive runs E^i. BHAC stores none of them densitized by sqrt(γ).
     The metric is evaluated at the cell barycenter, as BHAC does.
 
     Ideal gas (BHAC's GAMMA equation of state, h = 1 + γ/(γ-1) p/ρ), as in BHAC's Pressure routine:
@@ -370,24 +427,15 @@ private:
         v^i = (γ^ij S_j + (S·B) B^i / ξ) / (ξ + B²)
         E_i = -sqrt(γ) [ijk] v^j B^k                               (E = -v × B)
 
-    Resistive MHD (getvelocity in BHAC's rrmhd, with E^i from the file, which is then lowered in place):
+    Resistive MHD (getvelocity in BHAC's rrmhd, with E^i from the file, which is stored lowered):
 
         v^i = γ^ij (S_j - sqrt(γ) [jkl] E^k B^l) / ξ,   E_i = γ_ij E^j
     */
-    void fill_derived_fields(const bool efield_in_file){
-        const TopologicalGroup* group = this->find_group({0, 0, 0});
-        const IndexType v_idx = {group->var_idx("v^1"), group->var_idx("v^2"), group->var_idx("v^3")};
-        const IndexType b_idx = {group->var_idx("b^1"), group->var_idx("b^2"), group->var_idx("b^3")};
-        const IndexType s_idx = {group->var_idx("s_1"), group->var_idx("s_2"), group->var_idx("s_3")};
-        // E^i from the file in resistive runs, until it is replaced by E_i below
-        const IndexType e_idx = {group->var_idx("e_1"), group->var_idx("e_2"), group->var_idx("e_3")};
-        const int xi_idx = group->var_idx("xi");
-        const int d_idx = group->var_idx("d");
-        const int lfac_idx = group->var_idx("lfac");
-        const int rho_idx = group->var_idx("rho");
-        const int p_idx = group->var_idx("p");
+    void fill_derived_fields(FView4D<double> block, const FView4D<const double>& w, const int leaf, const FieldIdx& idx, const bool efield_in_file) const {
+#ifdef LOAD_ALL_DATA
         const double gamma = eqpar_[gamma_idx];
         const double gm1_over_g = (gamma - 1) / gamma;
+#endif
 
         // TODO: epsilon is not a tensor, sqrt(g) * epsilon is. Diffeo should safeguard this at compile-time in the future.
         Tensor<double, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>> epsilon;
@@ -397,87 +445,68 @@ private:
         // called with ints is plain (bounds-checked) element access, not an einsum.
         Idx<0> ii; Idx<1> jj; Idx<2> kk;
 
-        // (a × b)_i = sqrt(γ) [ijk] a^j b^k, covariant
-        // const auto cross = [&epsilon](std::array<double, 3>& out, const double sqrt_g, const std::array<double, 3>& a, const std::array<double, 3>& b){
-        //     out.fill(0);
-        //     for (int i = 0; i < 3; ++i){
-        //         for_each<Fastest::Left>([&](const int j, const int k){
-        //             // epsilon(j, k, i) = epsilon(i, j, k), in the order that walks `epsilon` contiguously
-        //             out[i] += sqrt_g * epsilon(j, k, i) * a[j] * b[k];
-        //         }, 3, 3);
-        //     }
-        // };
-
         const auto sqrt_gamma = [this](const std::array<double, 3>& x){
             return metric_.sqrt_gdet(Coordinates<MKS3D, double>{x});
         };
 
-
         MetricTensor<double, MKS3D> gcov;
         InverseMetricTensor<double, MKS3D> gcont;
-        const Grid& grid = *this->grid();
-        const int leaf_count = static_cast<int>(grid.leaves().size());
-        for (int l = 0; l < leaf_count; ++l){
-            FView4D<double> block = this->values({0, 0, 0}, l);
-            grid.for_ijk_coords([&](const int i, const int j, const int k, const std::array<double, 3>& center, const std::array<double, 3>& dx){
-                const Coordinates<MKS3D, double> x{detail::barycenter(center, dx, sqrt_gamma)};
-                metric_.fill_gcov(gcov, x);
+        this->grid()->for_ijk_coords([&](const int i, const int j, const int k, const std::array<double, 3>& center, const std::array<double, 3>& dx){
+            const Coordinates<MKS3D, double> x{detail::barycenter(center, dx, sqrt_gamma)};
+            metric_.fill_gcov(gcov, x);
 
-                gcov.get_inverse(gcont);
-                const double sqrt_g = metric_.sqrt_gdet(x);
+            gcov.get_inverse(gcont);
+            const double sqrt_g = metric_.sqrt_gdet(x);
 
-                Vector<double, 3> b;
-                CoVector<double, 3> s;
+            Vector<double, 3> b;
+            CoVector<double, 3> s;
+            for (int d = 0; d < 3; ++d){
+                s(d) = w(i, j, k, idx.s[d]);
+                b(d) = w(i, j, k, idx.b[d]);
+                block(i, j, k, idx.b_out[d]) = b(d);
+            }
+            const double xi = w(i, j, k, idx.xi);
+
+#ifdef LOAD_ALL_DATA
+            // Clamped at 0: in cold gas ξ/Γ² ≈ ρ, and the subtraction can round to slightly below 0.
+            // std::max keeps a NaN, so a bad cell is not hidden.
+            const double lfac = w(i, j, k, idx.lfac);
+            const double rho = std::max(w(i, j, k, idx.d) / lfac, 0.0);
+            block(i, j, k, idx.rho_out) = rho;
+            block(i, j, k, idx.p_out) = std::max((xi / (lfac * lfac) - rho) * gm1_over_g, 0.0);
+#endif
+
+            Vector<double, 3> v;
+            CoVector<double, 3> co_e; // E_i
+            if (efield_in_file){
+                Vector<double, 3> e; // E^k
                 for (int d = 0; d < 3; ++d){
-                    s(d) = block(i, j, k, s_idx[d]);
-                    b(d) = block(i, j, k, b_idx[d]);
+                    e(d) = w(i, j, k, idx.e[d]);
                 }
-                const double xi = block(i, j, k, xi_idx);
+                co_e(ii) = gcov(ii, jj) * e(jj);
 
-                // Clamped at 0: in cold gas ξ/Γ² ≈ ρ, and the subtraction can round to slightly below 0.
-                // std::max keeps a NaN, so a bad cell is not hidden.
-                const double lfac = block(i, j, k, lfac_idx);
-                const double rho = std::max(block(i, j, k, d_idx) / lfac, 0.0);
-                block(i, j, k, rho_idx) = rho;
-                block(i, j, k, p_idx) = std::max((xi / (lfac * lfac) - rho) * gm1_over_g, 0.0);
+#ifdef LOAD_ALL_DATA
+                CoVector<double, 3> e_x_b; // (e cross b)_i
+                e_x_b(ii) = sqrt_g * epsilon(ii, jj, kk) * e(jj) * b(kk);
+                v(ii) = gcont(ii, jj) * (1/xi) * (s(jj) - e_x_b(jj));
+#endif
+            }else{
+                const double sb = s(ii) * b(ii); // s_i * b^i
+                const double bsq = gcov(ii, jj) * b(ii) * b(jj);
+                Vector<double, 3> s_up;
+                s_up(ii) = gcont(ii, jj) * s(jj);
+                v(ii) = (1/(xi + bsq)) * (s_up(ii) + sb/xi * b(ii));
 
-                Vector<double, 3> v;
-                if (efield_in_file){
-                    Vector<double, 3> e; // E^k
-                    for (int d = 0; d < 3; ++d){
-                        e(d) = block(i, j, k, e_idx[d]);
-                    }
+                co_e(ii) = - sqrt_g * epsilon(ii, jj, kk) * v(jj) * b(kk); // E_i = -(v cross b)_i
+            }
 
-                    CoVector<double, 3> e_x_b; // (e cross b)_i
-                    e_x_b(ii) = sqrt_g * epsilon(ii, jj, kk) * e(jj) * b(kk);
-
-                    v(ii) = gcont(ii, jj) * (1/xi) * (s(jj) - e_x_b(jj));
-
-                    CoVector<double, 3> co_e; // E_i, which replaces the file's E^i
-                    co_e(ii) = gcov(ii, jj) * e(jj);
-                    for (int d = 0; d < 3; ++d){
-                        block(i, j, k, e_idx[d]) = co_e(d);
-                    }
-                }else{
-                    const double sb = s(ii) * b(ii); // s_i * b^i
-                    const double bsq = gcov(ii, jj) * b(ii) * b(jj);
-                    Vector<double, 3> s_up;
-                    s_up(ii) = gcont(ii, jj) * s(jj);
-                    v(ii) = (1/(xi + bsq)) * (s_up(ii) + sb/xi * b(ii));
-
-                    CoVector<double, 3> co_e; // E_i = -(v cross b)_i
-                    co_e(ii) = - sqrt_g * epsilon(ii, jj, kk) * v(jj) * b(kk);
-
-                    for (int d = 0; d < 3; ++d){
-                        block(i, j, k, e_idx[d]) = co_e(d);
-                    }
-                }
-
-                for (int d = 0; d < 3; ++d){
-                    block(i, j, k, v_idx[d]) = v(d);
-                }
-            }, grid.leaves()[l], {0, 0, 0});
-        }
+            for (int d = 0; d < 3; ++d){
+                block(i, j, k, idx.e_out[d]) = co_e(d);
+#ifdef LOAD_ALL_DATA
+                block(i, j, k, idx.v_out[d]) = v(d);
+#endif
+            }
+        }, this->grid()->leaves()[leaf], {0, 0, 0});
     }
 
     // eqpar indices (0-based) of BHAC's gamma_, m_ and a_, for rmhd built without GLM, EPSINF and ELECTRONS
@@ -493,11 +522,10 @@ private:
     size_t ncells_;
     size_t nfaces_;
     std::vector<double> eqpar_; // BHAC's equation parameters, from the .dat
+    std::vector<std::string> file_names_; // the .dat's cell-centred fields, in file order (see read_datfile_names)
     adm::KerrMKS3D<double> metric_; // in the grid's MKS coordinates
     double mks_h_;  // BHAC's coordpar(h_)
     double mks_r0_; // BHAC's coordpar(R0_)
-
-
 };
 
 } // namespace oct::bhac

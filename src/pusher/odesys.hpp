@@ -97,3 +97,9 @@ struct GRLorentz{
     }
 
 };
+
+
+template<typename T, typename ADM, typename Callable>
+GRLorentz<T, ADM, Callable> make_lorentz_odesys(Callable em_getter, ADM metric, T q_over_m){
+    return {std::move(em_getter), std::move(metric), std::move(q_over_m)};
+}
