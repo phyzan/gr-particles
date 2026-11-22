@@ -148,7 +148,7 @@ public:
             throw std::domain_error("The MKS parameter h must satisfy |h| < 1");
         }
         std::ifstream file = this->init_grid();
-        metric_ = adm::KerrSphericalKS<double>{.alpha = this->spin()};
+        metric_ = adm::KerrMKS3D<double>{{}, this->spin(), mks_h_, mks_r0_};
 
         // Adds the cell-centered fields and the face-centered magnetic field
         this->read_datfile_fields();
@@ -164,9 +164,9 @@ public:
 
         To get the full 4-vector u^mu in the same coordinates (e.g. MKS):
 
-            u^mu = (Γ/α) * (1, α v^i - β^i)
+            u^mu = (Γ/lapse) * (1, lapse v^i - β^i)
 
-        with Γ = lfac, and α, β^i at the point where the metric is evaluated.
+        with Γ = lfac, and the lapse and β^i at the point where the metric is evaluated.
         */
         this->add_field("v1", {0, 0, 0});
         this->add_field("v2", {0, 0, 0});
@@ -231,14 +231,15 @@ public:
         return time_;
     }
 
-    /// @brief The spin a = eqpar(a_), in units of M = eqpar(m_) = 1
+    /// @brief The spin alpha = eqpar(a_), in units of M = eqpar(m_) = 1
     double spin() const {
         return eqpar_[a_idx];
     }
 
-    /// @brief The spatial metric of the snapshot, in spherical KS coordinates. The grid is in MKS coordinates,
-    /// r = r0 + e^s and theta = vartheta + (h/2) sin(2 vartheta), with h = mks_h() and r0 = mks_r0()
-    const adm::KerrSphericalKS<double>& metric() const {
+    /// @brief The spatial metric of the snapshot, in the grid's MKS coordinates,
+    /// r = r0 + e^s and theta = vartheta + (h/2) sin(2 vartheta), with h = mks_h() and r0 = mks_r0().
+    /// metric().sks() is the same metric in spherical KS
+    const adm::KerrMKS3D<double>& metric() const {
         return metric_;
     }
 
@@ -396,22 +397,22 @@ private:
         // };
 
         const auto sqrt_gamma = [this](const std::array<double, 3>& x){
-            return this->sqrt_gamma_mks(Coordinates<ModifiedKerrSchild, double>{x});
+            return metric_.sqrt_gdet(Coordinates<MKS3D, double>{x});
         };
 
 
-        MetricTensor<double, ModifiedKerrSchild> gcov;
-        InverseMetricTensor<double, ModifiedKerrSchild> gcont;
+        MetricTensor<double, MKS3D> gcov;
+        InverseMetricTensor<double, MKS3D> gcont;
         const Grid& grid = *this->grid();
         const int leaf_count = static_cast<int>(grid.leaves().size());
         for (int l = 0; l < leaf_count; ++l){
             FView4D<double> block = this->values({0, 0, 0}, l);
             grid.for_ijk_coords([&](const int i, const int j, const int k, const std::array<double, 3>& center, const std::array<double, 3>& dx){
-                const Coordinates<ModifiedKerrSchild, double> x{detail::barycenter(center, dx, sqrt_gamma)};
-                this->fill_gcov_mks(gcov, x);
+                const Coordinates<MKS3D, double> x{detail::barycenter(center, dx, sqrt_gamma)};
+                metric_.fill_gcov(gcov, x);
 
                 gcov.get_inverse(gcont);
-                const double sqrt_g = this->sqrt_gamma_mks(x);
+                const double sqrt_g = metric_.sqrt_gdet(x);
 
                 Vector<double, 3> b;
                 CoVector<double, 3> s;
@@ -463,26 +464,6 @@ private:
         }
     }
 
-    // ---------- metric_ in the grid's MKS coordinates: J = dx_ks/dx_mks is diagonal ----------
-
-    /// @brief γ_ij at the MKS point x, as J^T γ_ks J
-    void fill_gcov_mks(MetricTensor<double, ModifiedKerrSchild>& gcov, const Coordinates<ModifiedKerrSchild, double>& x) const {
-        Coordinates<KerrSchildSpherical, double> x_ks;
-        get_coords(x_ks, x, mks_h_, mks_r0_);
-        Jacobian<double, KerrSchildSpherical, ModifiedKerrSchild> dxdX;
-        get_dxdX(dxdX, x, mks_h_, mks_r0_);
-        metric_.fill_gcov(gcov, dxdX, x_ks);
-    }
-
-    /// @brief sqrt(γ) at the MKS point x, as sqrt(γ_ks) |det J|
-    double sqrt_gamma_mks(const Coordinates<ModifiedKerrSchild, double>& x) const {
-        Coordinates<KerrSchildSpherical, double> x_ks;
-        get_coords(x_ks, x, mks_h_, mks_r0_);
-        Jacobian<double, KerrSchildSpherical, ModifiedKerrSchild> dxdX;
-        get_dxdX(dxdX, x, mks_h_, mks_r0_);
-        return metric_.sqrt_gdet(x_ks) * std::abs(dxdX(0, 0) * dxdX(1, 1) * dxdX(2, 2));
-    }
-
     // eqpar indices (0-based) of BHAC's gamma_, m_ and a_, for rmhd built without GLM, EPSINF and ELECTRONS
     static constexpr int gamma_idx = 0;
     static constexpr int m_idx = 2;
@@ -496,7 +477,7 @@ private:
     size_t ncells_;
     size_t nfaces_;
     std::vector<double> eqpar_; // BHAC's equation parameters, from the .dat
-    adm::KerrSphericalKS<double> metric_;
+    adm::KerrMKS3D<double> metric_; // in the grid's MKS coordinates
     double mks_h_;  // BHAC's coordpar(h_)
     double mks_r0_; // BHAC's coordpar(R0_)
 
