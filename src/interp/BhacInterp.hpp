@@ -10,6 +10,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -168,16 +169,17 @@ public:
 
         with Γ = lfac, and the lapse and β^i at the point where the metric is evaluated.
         */
-        this->add_field("v1", {0, 0, 0});
-        this->add_field("v2", {0, 0, 0});
-        this->add_field("v3", {0, 0, 0});
+        this->add_field("v^1", {0, 0, 0});
+        this->add_field("v^2", {0, 0, 0});
+        this->add_field("v^3", {0, 0, 0});
 
-        // Contravariant electric field E^i, as BHAC's resistive module stores it
+        // Covariant electric field E_i. Resistive runs have it in the .dat as E^i (BHAC's e1, e2, e3),
+        // registered as e_1, e_2, e_3 by read_datfile_fields and lowered in place by fill_derived_fields
         bool rmhd = false;
         try {
-            this->add_field("e1", {0, 0, 0});
-            this->add_field("e2", {0, 0, 0});
-            this->add_field("e3", {0, 0, 0});
+            this->add_field("e_1", {0, 0, 0});
+            this->add_field("e_2", {0, 0, 0});
+            this->add_field("e_3", {0, 0, 0});
         } catch (const DublicateFieldError& /**/) {
             // Already there, no need to do anything
             // Most likely because of resistive grmhd
@@ -334,20 +336,29 @@ private:
         // ---------- fields, grouped by topology ----------
         // Groups are created in order of first appearance, so data[0] starts with the file's
         // cell-centred fields (in file order) and data[1 + s] with bs(s+1)
+
+        // The file's vector components, renamed with the position of their index. In resistive runs,
+        // e1, e2, e3 are E^i in the file, which fill_derived_fields lowers in place
+        static const std::unordered_map<std::string, std::string> renamed{
+            {"s1", "s_1"}, {"s2", "s_2"}, {"s3", "s_3"},
+            {"b1", "b^1"}, {"b2", "b^2"}, {"b3", "b^3"},
+            {"e1", "e_1"}, {"e2", "e_2"}, {"e3", "e_3"},
+        };
         for (const std::string& name : wnames){
-            this->add_field(name, {0, 0, 0});
+            const auto it = renamed.find(name);
+            this->add_field(it == renamed.end() ? name : it->second, {0, 0, 0});
         }
         for (int s = 0; s < this->nws_; ++s){
             IndexType topology{0, 0, 0};
             topology[s] = 1; // bs(s+1) sits on the faces normal to direction s
-            this->add_field("bs" + std::to_string(s + 1), topology); // BHAC's staggered indices bs1_, bs2_, bs3_
+            this->add_field("bs^" + std::to_string(s + 1), topology); // BHAC's staggered B^i, bs1_, bs2_, bs3_
         }
     }
 
     /*
-    Fills rho, p, v^i at every cell, and E^i unless it came from the file (resistive runs), from BHAC's
-    D = Γρ, S_i (covariant), B^i (contravariant), Γ = lfac and ξ = Γ²ρh. BHAC stores none of them
-    densitized by sqrt(γ). The metric is evaluated at the cell barycenter, as BHAC does.
+    Fills rho, p, v^i and E_i at every cell, from BHAC's D = Γρ, S_i (covariant), B^i (contravariant),
+    Γ = lfac and ξ = Γ²ρh, and in resistive runs E^i. BHAC stores none of them densitized by sqrt(γ).
+    The metric is evaluated at the cell barycenter, as BHAC does.
 
     Ideal gas (BHAC's GAMMA equation of state, h = 1 + γ/(γ-1) p/ρ), as in BHAC's Pressure routine:
 
@@ -357,18 +368,19 @@ private:
 
         S·B = S_i B^i,   B² = γ_ij B^i B^j
         v^i = (γ^ij S_j + (S·B) B^i / ξ) / (ξ + B²)
-        E_i = -sqrt(γ) [ijk] v^j B^k,   E^i = γ^ij E_j            (E = -v × B)
+        E_i = -sqrt(γ) [ijk] v^j B^k                               (E = -v × B)
 
-    Resistive MHD (getvelocity in BHAC's rrmhd, with E^i from the file):
+    Resistive MHD (getvelocity in BHAC's rrmhd, with E^i from the file, which is then lowered in place):
 
-        v^i = γ^ij (S_j - sqrt(γ) [jkl] E^k B^l) / ξ
+        v^i = γ^ij (S_j - sqrt(γ) [jkl] E^k B^l) / ξ,   E_i = γ_ij E^j
     */
     void fill_derived_fields(const bool efield_in_file){
         const TopologicalGroup* group = this->find_group({0, 0, 0});
-        const IndexType v_idx = {group->var_idx("v1"), group->var_idx("v2"), group->var_idx("v3")};
-        const IndexType b_idx = {group->var_idx("b1"), group->var_idx("b2"), group->var_idx("b3")};
-        const IndexType s_idx = {group->var_idx("s1"), group->var_idx("s2"), group->var_idx("s3")};
-        const IndexType e_idx = {group->var_idx("e1"), group->var_idx("e2"), group->var_idx("e3")};
+        const IndexType v_idx = {group->var_idx("v^1"), group->var_idx("v^2"), group->var_idx("v^3")};
+        const IndexType b_idx = {group->var_idx("b^1"), group->var_idx("b^2"), group->var_idx("b^3")};
+        const IndexType s_idx = {group->var_idx("s_1"), group->var_idx("s_2"), group->var_idx("s_3")};
+        // E^i from the file in resistive runs, until it is replaced by E_i below
+        const IndexType e_idx = {group->var_idx("e_1"), group->var_idx("e_2"), group->var_idx("e_3")};
         const int xi_idx = group->var_idx("xi");
         const int d_idx = group->var_idx("d");
         const int lfac_idx = group->var_idx("lfac");
@@ -440,6 +452,12 @@ private:
                     e_x_b(ii) = sqrt_g * epsilon(ii, jj, kk) * e(jj) * b(kk);
 
                     v(ii) = gcont(ii, jj) * (1/xi) * (s(jj) - e_x_b(jj));
+
+                    CoVector<double, 3> co_e; // E_i, which replaces the file's E^i
+                    co_e(ii) = gcov(ii, jj) * e(jj);
+                    for (int d = 0; d < 3; ++d){
+                        block(i, j, k, e_idx[d]) = co_e(d);
+                    }
                 }else{
                     const double sb = s(ii) * b(ii); // s_i * b^i
                     const double bsq = gcov(ii, jj) * b(ii) * b(jj);
@@ -447,13 +465,11 @@ private:
                     s_up(ii) = gcont(ii, jj) * s(jj);
                     v(ii) = (1/(xi + bsq)) * (s_up(ii) + sb/xi * b(ii));
 
-                    Vector<double, 3> e;
                     CoVector<double, 3> co_e; // E_i = -(v cross b)_i
                     co_e(ii) = - sqrt_g * epsilon(ii, jj, kk) * v(jj) * b(kk);
-                    e(ii) = gcont(ii, jj) * co_e(jj); // E^i
 
                     for (int d = 0; d < 3; ++d){
-                        block(i, j, k, e_idx[d]) = e(d);
+                        block(i, j, k, e_idx[d]) = co_e(d);
                     }
                 }
 
