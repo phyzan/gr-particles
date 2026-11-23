@@ -150,7 +150,7 @@ public:
             throw std::domain_error("The MKS parameter h must satisfy |h| < 1");
         }
         std::ifstream file = this->init_grid();
-        metric_ = adm::KerrMKS3D<double>{{}, this->spin(), mks_h_, mks_r0_};
+        metric_ = adm::KerrMKS3D<double>{{}, this->spin(), mks_h_, mks_r0_}; //NOLINT
 
         // The names of the .dat's cell-centred fields. Resistive runs have E among them, as E^i
         this->read_datfile_names();

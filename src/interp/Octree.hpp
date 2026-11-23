@@ -20,7 +20,7 @@ using IndexType = std::array<int, 3>; // Name stolen from AMReX
 using namespace grel;
 
 // Lets clang warn when a returned view outlives the object it points into. Other compilers ignore it.
-#if defined(__has_cpp_attribute)
+#ifdef __has_cpp_attribute
 #  if __has_cpp_attribute(clang::lifetimebound)
 #    define OCT_LIFETIMEBOUND [[clang::lifetimebound]]
 #  endif
