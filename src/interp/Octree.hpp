@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <utils.hpp>
 
@@ -130,13 +131,12 @@ private:
     FArray5D<double> values_{}; // values(i, j, k, var, leaf) = double
 };
 
+
 // A field that a derived class adds on top of the file's fields
 struct FieldId{
     std::string name;
     IndexType topology;
 };
-
-
 
 
 class Grid{
@@ -352,9 +352,10 @@ private:
 };
 
 
-
 class OctreeInterp{
 public:
+
+    virtual ~OctreeInterp() = default;
 
     // Interpolates every field at `coords` (trilinear, in code coordinates) into `worker`, ordered by global
     // field index, then calls func(worker.data()). Returns false, without calling func, if coords is outside the grid.
@@ -453,6 +454,14 @@ public:
 
     bool allocated() const {
         return allocated_;
+    }
+
+    size_t field_idx(std::string_view name) const {
+        const auto iter = std::ranges::find(vars_, name);
+        if (iter == vars_.end()){
+            throw DublicateFieldError("Field with '" + std::string(name) + "'");
+        }
+        return iter - vars_.begin();
     }
 
 protected:

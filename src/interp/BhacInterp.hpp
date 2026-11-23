@@ -129,10 +129,8 @@ std::array<double, 3> barycenter(const std::array<double, 3>& center, const std:
 
 
 class BhacGridLoader : public OctreeInterp{
-    using Base = OctreeInterp;
-
 public:
-
+    using Base = OctreeInterp;
     // datfile: BHAC snapshot (.dat). parfile: the amrvac.par of the same run, which holds what the
     // .dat does not store: base resolution, domain, geometry and variable names.
     // mks_h, mks_r0: BHAC's coordpar(h_) and coordpar(R0_) of the run (coord=mks). They are set in its
@@ -276,7 +274,6 @@ public:
     double mks_r0() const {
         return mks_r0_;
     }
-
 
 private:
 
