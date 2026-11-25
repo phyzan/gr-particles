@@ -359,8 +359,8 @@ public:
 
     // Interpolates every field at `coords` (trilinear, in code coordinates) into `worker`, ordered by global
     // field index, then calls func(worker.data()). Returns false, without calling func, if coords is outside the grid.
-    bool interp(double* out, const std::array<double, 3> coords) const {
-        assert(allocated_ && "interp() before allocate_data()");
+    bool interp_all(double* out, const std::array<double, 3> coords) const {
+        assert(allocated_ && "interp_all() before allocate_data()");
         const int leaf_idx = grid_->find_leaf(coords);
         if (leaf_idx == -1){
             return false;
@@ -373,37 +373,40 @@ public:
                 const TopologicalGroup& group = data_[g];
                 // The stencil and the weights depend only on the topology, so the whole group shares them
                 const IndexType index_type = group.topology();
-                std::array<std::array<int, 2>, 3> cell; // cell[d] = {lower, upper} index along d
-                std::array<double, 3> w; // weight of the upper index along d
-                for (int d = 0; d < 3; ++d){
-                    const int n = nx[d] + index_type[d]; // stored points along d
-                    const double t = (coords[d] - leaf.xmin[d]) / dxl[d] - 0.5 * (1 - index_type[d]); // in storage indices
-                    const int lower = static_cast<int>(std::floor(t));
-                    w[d] = t - lower;
-                    // Clamped into the block: exact along face-centred directions, where both block faces are stored.
-                    // Along cell-centred ones it holds the border value within half a cell of the block border,
-                    // until there are ghost cells.
-                    cell[d] = {std::clamp(lower, 0, n - 1), std::clamp(lower + 1, 0, n - 1)};
-                }
-                std::array<double, 8> weight; // corner c = (c & 1, (c >> 1) & 1, c >> 2)
-                for (int c = 0; c < 8; ++c){
-                    weight[c] = ((c & 1) ? w[0] : 1 - w[0]) * ((c & 2) ? w[1] : 1 - w[1]) * ((c & 4) ? w[2] : 1 - w[2]);
-                }
+                std::array<double, 8> weight;
+                std::array<std::array<int, 2>, 3> cell = fill_weight(weight, index_type, coords, nx, leaf.xmin, dxl);
                 FView5D<const double> values = group.values();
                 const std::vector<size_t>& glob_idx = glob_idx_of_group_[g];
+                FView3D<const double> view3d(nullptr, values.shape(0), values.shape(1), values.shape(2));
                 for (size_t q = 0; q < group.nvars(); ++q){
                     // TODO This might not be very cache-friendly.
                     // Maybe the group.values should be arranged differently
-                    double res = 0.0;
-                    for (int c = 0; c < 8; ++c){
-                        res += weight[c] * values(cell[0][c & 1], cell[1][(c >> 1) & 1], cell[2][c >> 2], q, leaf_idx);
-                    }
-                    out[glob_idx[q]] = res;
+                    view3d.set_data(values.ptr(0, 0, 0, q, leaf_idx));
+                    out[glob_idx[q]] = interp_single(view3d, weight, cell);
                 }
             }
-
             return true;
         }
+    }
+
+    inline static std::array<std::array<int, 2>, 3> fill_weight(std::array<double, 8>& out, const IndexType& index_type, const std::array<double, 3>& coords, const std::array<int, 3>& nx, const std::array<double, 3>& xmin, const std::array<double, 3> dx) {
+        std::array<std::array<int, 2>, 3> cell; // cell[d] = {lower, upper} index along d
+        std::array<double, 3> w; // weight of the upper index along d
+        for (int d = 0; d < 3; ++d){
+            const int n = nx[d] + index_type[d]; // stored points along d
+            const double t = (coords[d] - xmin[d]) / dx[d] - 0.5 * (1 - index_type[d]); // in storage indices
+            const int lower = static_cast<int>(std::floor(t));
+            w[d] = t - lower;
+            // Clamped into the block: exact along face-centred directions, where both block faces are stored.
+            // Along cell-centred ones it holds the border value within half a cell of the block border,
+            // until there are ghost cells.
+            cell[d] = {std::clamp(lower, 0, n - 1), std::clamp(lower + 1, 0, n - 1)};
+        }
+        for (int c = 0; c < 8; ++c){
+            // corner c = (c & 1, (c >> 1) & 1, c >> 2)
+            out[c] = ((c & 1) ? w[0] : 1 - w[0]) * ((c & 2) ? w[1] : 1 - w[1]) * ((c & 4) ? w[2] : 1 - w[2]);
+        }
+        return cell;
     }
 
     const std::shared_ptr<Grid>& grid() const {
@@ -464,7 +467,19 @@ public:
         return iter - vars_.begin();
     }
 
+    const std::vector<TopologicalGroup>& data() const {
+        return data_;
+    }
+
 protected:
+
+    static double interp_single(FView3D<const double> values, const std::array<double, 8>& weight, const std::array<std::array<int, 2>, 3>& cell) {
+        double res = 0.0;
+        for (int c = 0; c < 8; ++c){
+            res += weight[c] * values(cell[0][c & 1], cell[1][(c >> 1) & 1], cell[2][c >> 2]);
+        }
+        return res;
+    }
 
     // Allocates the 5D arrays for each topological group, filled with NaN, and freezes the layout:
     // afterwards add_field() and allocate_data() throw, so views from values() stay valid

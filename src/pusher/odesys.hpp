@@ -3,7 +3,6 @@
 #include "diffeo/coordinates/coordinates.hpp"
 #include "diffeo/einsum/tensors.hpp"
 #include "diffeo/metric/metric_tensor.hpp"
-#include "diffeo/spacetimes/KerrBlackHole.hpp"
 #include <diffeo/diffeo.hpp>
 
 template<typename T>
@@ -21,7 +20,7 @@ struct GRLorentz{
     }();
 
     using CoordSys = typename ADM::CoordSys;
-    using Coords = geom::Coordinates<CoordSys, T>;
+    using Coords = Coordinates<CoordSys, T>;
     
     Callable em; // em(e_i_out, b^i_out, x^i_in)
     ADM metric;
@@ -33,7 +32,7 @@ struct GRLorentz{
 
         // copy into x^i, u_i
         const Coords x = {q[0], q[1], q[2]};
-        const CoVector<T, 3> co_u = {q[3], q[4], q[5]};
+        const CoVector<T, 3> co_u_particle = {q[3], q[4], q[5]};
     
         // metric quantities
         const InverseMetricTensor<T, CoordSys> gcont = [&](){
@@ -42,9 +41,9 @@ struct GRLorentz{
             return out;
         }();
 
-        const Vector<T, 3> u = [&](){
+        const Vector<T, 3> u_particle = [&](){
             Vector<T, 3> out;
-            out(I) = gcont(I, J) * co_u(J);
+            out(I) = gcont(I, J) * co_u_particle(J);
             return out;
         }();
 
@@ -55,7 +54,7 @@ struct GRLorentz{
         }();
 
         const T lapse = metric.lapse(x);
-        const T lfac = adm::lfac(gcont, co_u);
+        const T lfac = sqrt(1 + gcont(I, J)*co_u_particle(I)*co_u_particle(J));
 
         /*
         ======= Hamiltonian: H_no_EM = lapse*lfac - shift*u =======
@@ -63,13 +62,13 @@ struct GRLorentz{
 
         // --------- dx^i/dt = dH/du_i ----------
         Vector<T, 3> xdot;
-        xdot(I) = (lapse/lfac) * gcont(I, J) * co_u(J) - shift(I);
+        xdot(I) = (lapse/lfac) * gcont(I, J) * co_u_particle(J) - shift(I);
 
         // --------- du_i/dt = -dH/dx^i ---------
 
         // (...)_i = u^j u^k d_i g_jk
         CoVector<T, 3> uu_diff_gcov;
-        metric.ddx_gcov_contracted(uu_diff_gcov, x, u);
+        metric.ddx_gcov_contracted(uu_diff_gcov, x, u_particle);
 
         // d_i b^j
         Tensor<T, Ax<Loc::Dn, 3>, Ax<Loc::Up, 3>> ddx_shift;
@@ -86,8 +85,8 @@ struct GRLorentz{
 
         const T sqrt_gdet = metric.sqrt_gdet(x);
         co_udot(I) =
-            -lfac * ddx_lapse(I) + co_u(J)*ddx_shift(I, J) + (lapse/(2*lfac)) * uu_diff_gcov(I)
-            + q_over_m*lapse*(co_e(I) + (sqrt_gdet/lfac) * epsilon(I, J, K) * u(J) * b(K)); // em term
+            -lfac * ddx_lapse(I) + co_u_particle(J)*ddx_shift(I, J) + (lapse/(2*lfac)) * uu_diff_gcov(I)
+            + q_over_m*lapse*(co_e(I) + (sqrt_gdet/lfac) * epsilon(I, J, K) * u_particle(J) * b(K)); // em term
 
         // Fill the output state
         for (size_t d = 0; d < 3; ++d){
