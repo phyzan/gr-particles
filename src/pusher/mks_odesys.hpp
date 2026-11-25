@@ -29,9 +29,9 @@ struct EMGetterMKSGrid{
             Coordinates<MKS3D, double> x_mks;
             get_coords(x_mks, x_cks, alpha, h, r0);
             
-            // TODO It should be a guarantee that the loaded data are (b1, b2, b3, e1, e2, e3), in this order.
+            // TODO It should be a guarantee that the loaded data are (b^1, b^2, b^3, e_1, e_2, e_3, v^1, v^2, v^3, lfac), in this order.
 #ifndef LOAD_ALL_DATA
-            std::array<double, 6> raw_data;
+            std::array<double, 10> raw_data; // interp() writes all the stored fields
             if(!interpolator->interp(raw_data.data(), x_mks.data)){
                 b.fastor().fill(std::numeric_limits<double>::quiet_NaN());
                 e.fastor().fill(std::numeric_limits<double>::quiet_NaN());

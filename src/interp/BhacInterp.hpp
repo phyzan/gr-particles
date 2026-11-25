@@ -158,8 +158,17 @@ public:
 
         /*
         The stored fields. Without LOAD_ALL_DATA, only those the particle pusher needs: the contravariant
-        magnetic field B^i and the covariant electric field E_i. The rest of the .dat is read one block at
-        a time, to derive E_i, and is not kept.
+        magnetic field B^i, the covariant electric field E_i, and the fluid's v^i and Lorentz factor lfac, in
+        this order. The rest of the .dat is read one block at a time, to derive E_i and v^i, and is not kept.
+
+        v^i is the contravariant 3-velocity of the fluid, measured by the Eulerian observer.
+        It is tangent to the slice (v^0 = 0). BHAC's primitive u^i is Γ v^i, not v^i.
+
+        To get the full 4-vector u^mu in the same coordinates (e.g. MKS):
+
+            u^mu = (Γ/lapse) * (1, lapse v^i - β^i)
+
+        with Γ = lfac, and the lapse and β^i at the point where the metric is evaluated.
         */
 #ifdef LOAD_ALL_DATA
         // The .dat's cell-centred fields, in file order, and then its face-centred magnetic field
@@ -175,16 +184,6 @@ public:
         // The rest of the cell-centered variables, which are derived from the ones in the .dat
         this->add_field("rho", {0, 0, 0}); // rest-mass density, in the fluid frame
         this->add_field("p", {0, 0, 0});   // gas pressure
-        /*
-        Contravariant 3-velocity v^i of the fluid, measured by the Eulerian observer.
-        It is tangent to the slice (v^0 = 0). BHAC's primitive u^i is Γ v^i, not v^i.
-
-        To get the full 4-vector u^mu in the same coordinates (e.g. MKS):
-
-            u^mu = (Γ/lapse) * (1, lapse v^i - β^i)
-
-        with Γ = lfac, and the lapse and β^i at the point where the metric is evaluated.
-        */
         this->add_field("v^1", {0, 0, 0});
         this->add_field("v^2", {0, 0, 0});
         this->add_field("v^3", {0, 0, 0});
@@ -200,6 +199,10 @@ public:
         this->add_field("e_1", {0, 0, 0});
         this->add_field("e_2", {0, 0, 0});
         this->add_field("e_3", {0, 0, 0});
+        this->add_field("v^1", {0, 0, 0});
+        this->add_field("v^2", {0, 0, 0});
+        this->add_field("v^3", {0, 0, 0});
+        this->add_field("lfac", {0, 0, 0});
 #endif
 
         this->allocate_data();
@@ -378,11 +381,11 @@ private:
     // Where fill_derived_fields reads its inputs, in the block w of the .dat, and writes its outputs, in a stored block
     struct FieldIdx{
         std::array<int, 3> s, b, e;      // S_i, B^i and, in resistive runs, E^i, in w
-        int xi;                 // in w
-        std::array<int, 3> b_out, e_out; // B^i and E_i, stored
+        int xi, lfac;           // in w
+        std::array<int, 3> b_out, e_out, v_out; // B^i, E_i and v^i, stored
+        int lfac_out;           // stored
 #ifdef LOAD_ALL_DATA
-        int d, lfac;            // in w
-        std::array<int, 3> v_out;// stored
+        int d;                  // in w
         int rho_out, p_out;     // stored
 #endif
     };
@@ -396,12 +399,13 @@ private:
             idx.e = {this->file_idx("e_1"), this->file_idx("e_2"), this->file_idx("e_3")};
         }
         idx.xi = this->file_idx("xi");
+        idx.lfac = this->file_idx("lfac");
         idx.b_out = {group->var_idx("b^1"), group->var_idx("b^2"), group->var_idx("b^3")};
         idx.e_out = {group->var_idx("e_1"), group->var_idx("e_2"), group->var_idx("e_3")};
+        idx.v_out = {group->var_idx("v^1"), group->var_idx("v^2"), group->var_idx("v^3")};
+        idx.lfac_out = group->var_idx("lfac");
 #ifdef LOAD_ALL_DATA
         idx.d = this->file_idx("d");
-        idx.lfac = this->file_idx("lfac");
-        idx.v_out = {group->var_idx("v^1"), group->var_idx("v^2"), group->var_idx("v^3")};
         idx.rho_out = group->var_idx("rho");
         idx.p_out = group->var_idx("p");
 #endif
@@ -409,8 +413,8 @@ private:
     }
 
     /*
-    Fills the stored B^i and E_i of the leaf block `block`, from the block w of the .dat, and with LOAD_ALL_DATA
-    also rho, p and v^i. The inputs are BHAC's D = Γρ, S_i (covariant), B^i (contravariant), Γ = lfac and
+    Fills the stored B^i, E_i, v^i and lfac of the leaf block `block`, from the block w of the .dat, and with LOAD_ALL_DATA
+    also rho and p. The inputs are BHAC's D = Γρ, S_i (covariant), B^i (contravariant), Γ = lfac and
     ξ = Γ²ρh, and in resistive runs E^i. BHAC stores none of them densitized by sqrt(γ).
     The metric is evaluated at the cell barycenter, as BHAC does.
 
@@ -463,11 +467,12 @@ private:
                 block(i, j, k, idx.b_out[d]) = b(d);
             }
             const double xi = w(i, j, k, idx.xi);
+            const double lfac = w(i, j, k, idx.lfac);
+            block(i, j, k, idx.lfac_out) = lfac;
 
 #ifdef LOAD_ALL_DATA
             // Clamped at 0: in cold gas ξ/Γ² ≈ ρ, and the subtraction can round to slightly below 0.
             // std::max keeps a NaN, so a bad cell is not hidden.
-            const double lfac = w(i, j, k, idx.lfac);
             const double rho = std::max(w(i, j, k, idx.d) / lfac, 0.0);
             block(i, j, k, idx.rho_out) = rho;
             block(i, j, k, idx.p_out) = std::max((xi / (lfac * lfac) - rho) * gm1_over_g, 0.0);
@@ -482,11 +487,9 @@ private:
                 }
                 co_e(ii) = gcov(ii, jj) * e(jj);
 
-#ifdef LOAD_ALL_DATA
                 CoVector<double, 3> e_x_b; // (e cross b)_i
                 e_x_b(ii) = sqrt_g * epsilon(ii, jj, kk) * e(jj) * b(kk);
                 v(ii) = gcont(ii, jj) * (1/xi) * (s(jj) - e_x_b(jj));
-#endif
             }else{
                 const double sb = s(ii) * b(ii); // s_i * b^i
                 const double bsq = gcov(ii, jj) * b(ii) * b(jj);
@@ -499,9 +502,7 @@ private:
 
             for (int d = 0; d < 3; ++d){
                 block(i, j, k, idx.e_out[d]) = co_e(d);
-#ifdef LOAD_ALL_DATA
                 block(i, j, k, idx.v_out[d]) = v(d);
-#endif
             }
         }, this->grid()->leaves()[leaf], {0, 0, 0});
     }
