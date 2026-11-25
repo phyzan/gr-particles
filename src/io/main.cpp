@@ -80,7 +80,7 @@ int main(int argc, char** argv){
 
     const std::array<double, 6> q0 = {
         x0_cks[0], x0_cks[1], x0_cks[2],
-        co_u_cks(0), co_u_cks(1), co_u_cks(2)};
+        co_u_cks(0), co_u_cks(1), co_u_cks(2),};
 
     std::array<double, 6> rtol_full, atol_full;
     rtol_full.fill(rtol);
