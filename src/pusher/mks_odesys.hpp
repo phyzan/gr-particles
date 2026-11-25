@@ -25,7 +25,8 @@ struct EMGetterMKSGrid{
             constexpr Idx<0> I; constexpr Idx<1> J; constexpr Idx<2> K;
 
             Coordinates<MKS3D, double> x_mks;
-            get_coords(x_mks, x_cks, alpha, h, r0);
+            Jacobian<double, CKS3D, MKS3D> jac;
+            get_coords_and_dxdX(x_mks, jac, x_cks, alpha, h, r0);
 
             if constexpr (Physics == oct::MHD::Resistive) {
                 if(!interpolator->interp_em(b, e, x_mks)){
@@ -34,8 +35,6 @@ struct EMGetterMKSGrid{
                     return;
                 }
 
-                Jacobian<double, CKS3D, MKS3D> jac;
-                get_dxdX(jac, x_mks, alpha, h, r0);
                 b(I) = jac(I, J) * b(J);
 
                 Jacobian<double, MKS3D, CKS3D> jac_inv = jac.inv();
@@ -50,8 +49,6 @@ struct EMGetterMKSGrid{
                     return;
                 }
 
-                Jacobian<double, CKS3D, MKS3D> jac;
-                get_dxdX(jac, x_mks, alpha, h, r0);
                 b(I) = jac(I, J) * b(J);
                 v(I) = jac(I, J) * v(J);
                 const double sqrt_g = adm::KerrCKS3D<double>{{}, alpha}.sqrt_gdet(x_cks); //NOLINT

@@ -286,7 +286,7 @@ private:
     bool has_correct_shape(const FView3D<double>& view) const {
         const std::array<int, 3> mb = this->grid()->meshblock();
         for (int d = 0; d < 3; ++d){
-            if (mb[d] != view.shape(d)){
+            if (std::cmp_not_equal(mb[d], view.shape(d))){
                 return false;
             }
         }

@@ -102,14 +102,9 @@ int main(int argc, char** argv){
 
     // Enter advances one step. Stops at the end of the input, or when the solver does (e.g. outside the grid)
 
-    while (true){
-        integrator->show_state(std::cout);
-        if (std::cin.get() == std::char_traits<char>::eof()){
-            return 0;
-        }
-        for (int i = 0; i<100000; ++i){
-            integrator->do_advance();
-        }
+    double t = ode::timeit_ms([&](){
+        integrator->do_advance_until(1);
+    });
+    std::cout << "Integration completed in " << t << " ms" << std::endl;
 
-    }
 }

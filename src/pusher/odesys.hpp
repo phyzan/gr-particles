@@ -1,8 +1,5 @@
 #pragma once
 
-#include "diffeo/coordinates/coordinates.hpp"
-#include "diffeo/einsum/tensors.hpp"
-#include "diffeo/metric/metric_tensor.hpp"
 #include <diffeo/diffeo.hpp>
 
 template<typename T>
@@ -35,26 +32,11 @@ struct GRLorentz{
         const CoVector<T, 3> co_u_particle = {q[3], q[4], q[5]};
     
         // metric quantities
-        const InverseMetricTensor<T, CoordSys> gcont = [&](){
-            InverseMetricTensor<T, CoordSys> out;
-            metric.fill_gcont(out, x);
-            return out;
-        }();
-
-        const Vector<T, 3> u_particle = [&](){
-            Vector<T, 3> out;
-            out(I) = gcont(I, J) * co_u_particle(J);
-            return out;
-        }();
-
-        const Vector<T, 3> shift = [&](){
-            Vector<T, 3> out;
-            metric.shift(out, x);
-            return out;
-        }();
-
-        const T lapse = metric.lapse(x);
-        const T lfac = sqrt(1 + gcont(I, J)*co_u_particle(I)*co_u_particle(J));
+        adm::ADMGeometry<T, CoordSys> geo;
+        metric.fill_geometry(geo, x, co_u_particle);
+        const Vector<T, 3>& u_particle = geo.u;
+        const T lapse = geo.lapse;
+        const T lfac = sqrt(1 + u_particle(I)*co_u_particle(I));
 
         /*
         ======= Hamiltonian: H_no_EM = lapse*lfac - shift*u =======
@@ -62,31 +44,18 @@ struct GRLorentz{
 
         // --------- dx^i/dt = dH/du_i ----------
         Vector<T, 3> xdot;
-        xdot(I) = (lapse/lfac) * gcont(I, J) * co_u_particle(J) - shift(I);
+        xdot(I) = (lapse/lfac) * u_particle(I) - geo.shift(I);
 
         // --------- du_i/dt = -dH/dx^i ---------
-
-        // (...)_i = u^j u^k d_i g_jk
-        CoVector<T, 3> uu_diff_gcov;
-        metric.ddx_gcov_contracted(uu_diff_gcov, x, u_particle);
-
-        // d_i b^j
-        Tensor<T, Ax<Loc::Dn, 3>, Ax<Loc::Up, 3>> ddx_shift;
-        metric.ddx_shift(ddx_shift, x);
-
-        CoVector<T, 3> ddx_lapse;
-        metric.ddx_lapse(ddx_lapse, x);
-
-        CoVector<T, 3> co_udot;
-
         CoVector<T, 3> co_e;
         Vector<T, 3> b;
         this->em(co_e, b, x);
 
-        const T sqrt_gdet = metric.sqrt_gdet(x);
+        // geo.ddx_gcov_contracted(i) = u^j u^k d_i g_jk
+        CoVector<T, 3> co_udot;
         co_udot(I) =
-            -lfac * ddx_lapse(I) + co_u_particle(J)*ddx_shift(I, J) + (lapse/(2*lfac)) * uu_diff_gcov(I)
-            + q_over_m*lapse*(co_e(I) + (sqrt_gdet/lfac) * epsilon(I, J, K) * u_particle(J) * b(K)); // em term
+            -lfac * geo.ddx_lapse(I) + co_u_particle(J)*geo.ddx_shift(I, J) + (lapse/(2*lfac)) * geo.ddx_gcov_contracted(I)
+            + q_over_m*lapse*(co_e(I) + (geo.sqrt_gdet/lfac) * epsilon(I, J, K) * u_particle(J) * b(K)); // em term
 
         // Fill the output state
         for (size_t d = 0; d < 3; ++d){
