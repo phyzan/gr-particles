@@ -8,10 +8,6 @@ endif()
 
 project(gr-particles LANGUAGES CXX)
 
-if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    message(FATAL_ERROR "gr-particles is compiled with GCC, but the C++ compiler is ${CMAKE_CXX_COMPILER_ID} (${CMAKE_CXX_COMPILER})")
-endif()
-
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Header-only dependencies: odecraft also brings in ndspan, xdiff and lazex
@@ -29,7 +25,7 @@ target_link_libraries(gr-particles INTERFACE odecraft::odecraft diffeo::diffeo)
 set_target_properties(gr-particles PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
 
 # ----------- Executable ---------------
-# With the flags odecraft compiles odecraft::crafted with, under GCC. DEBUG is odecraft's option
+# With the flags odecraft compiles odecraft::crafted with. DEBUG is odecraft's option
 
 add_executable(gr-particles-run src/io/main.cpp)
 target_link_libraries(gr-particles-run PRIVATE gr-particles)
@@ -41,9 +37,13 @@ target_compile_options(gr-particles-run PRIVATE
 if(DEBUG OR CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_options(gr-particles-run PRIVATE -O0 -g3 -UNDEBUG)
 else()
+    # GCC's -flto=auto links in parallel; Clang takes plain -flto
+    set(GR_PARTICLES_LTO $<IF:$<CXX_COMPILER_ID:GNU>,-flto=auto,-flto>)
     target_compile_options(gr-particles-run PRIVATE
-        -O3 -flto=auto -funroll-loops -DNDEBUG -g0 -fno-math-errno -fno-trapping-math
-        -finline-functions -finline-limit=10000
+        -O3 ${GR_PARTICLES_LTO} -funroll-loops -DNDEBUG -g0 -fno-math-errno -fno-trapping-math
     )
-    target_link_options(gr-particles-run PRIVATE -flto=auto)
+    target_link_options(gr-particles-run PRIVATE ${GR_PARTICLES_LTO})
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(gr-particles-run PRIVATE -finline-functions -finline-limit=10000)
+    endif()
 endif()
