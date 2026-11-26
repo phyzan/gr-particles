@@ -31,7 +31,14 @@
 
 - **Snapshots:** reads `.dat` files of [BHAC](https://bhac.science) (ideal or resistive MHD) on their octree AMR grid.
 - **Interpolation:** trilinear, directly on the simulation grid, with no regridding.
-- **Coordinates:** orbits are integrated in Cartesian Kerr-Schild coordinates, which are regular on the polar axis. The fields are converted from the modified Kerr-Schild coordinates of the grid.
+- **Coordinates:** orbits are integrated in Cartesian Kerr-Schild (CKS) coordinates, which are regular on the polar axis, while the fields stay on the modified Kerr-Schild (MKS) grid of the simulation. At every evaluation of the right-hand side, the particle position is mapped to MKS, the fields are interpolated there, and the Jacobian of the same map brings them back to CKS:
+
+```mermaid
+flowchart LR
+    P["Particle position (CKS)"] -- "Convert to MKS" --> G["Interpolate on the octree-forest (MKS)"]
+    G -- "Convert to CKS" --> F["Fields at the particle (CKS)"]
+    F -- "Push" --> P
+```
 
 > TODO: scope, status and limitations.
 
@@ -60,12 +67,23 @@ cmake --build build -j
 
 The state of a particle is its position $x^i$ and the covariant spatial part $u_i$ of its four-velocity, as functions of the coordinate time $t$. With lapse $\alpha$, shift $\beta^i$ and spatial metric $\gamma_{ij}$,
 
-$$\frac{dx^i}{dt} = \frac{\alpha}{\Gamma}\gamma^{ij}u_j - \beta^i$$
+```math
+\frac{dx^i}{dt} = \frac{\alpha}{\Gamma}u^i - \beta^i
+```
 
-$$\frac{du_i}{dt} = -\Gamma\,\partial_i\alpha + u_j\,\partial_i\beta^j + \frac{\alpha}{2\Gamma}u^j u^k\,\partial_i\gamma_{jk} + \alpha\frac{q}{m}\left(E_i + \sqrt{\gamma}\,[ijk]\,v^j B^k\right)$$
+```math
+\frac{du_i}{dt} = -\Gamma\,\partial_i\alpha + u_j\,\partial_i\beta^j + \frac{\alpha}{2\Gamma}u^j u^k\,\partial_i\gamma_{jk} + \alpha\frac{q}{m}\left(E_i + \epsilon_{ijk}\,v^j B^k\right)
+```
 
-where $u^i = \gamma^{ij}u_j$, $\Gamma = \sqrt{1 + u^i u_i}$ and $v^i = u^i/\Gamma$.
+where $\epsilon_{ijk} = \sqrt{\gamma}\,[ijk]$ is the Levi-Civita tensor, and
 
-In ideal MHD the electric field is $E_i = -\sqrt{\gamma}\,[ijk]\,v_\mathrm{fluid}^j B^k$. It is computed at the particle from the interpolated $v_\mathrm{fluid}^i$ and $B^i$, so that $E_i B^i = 0$ there as well.
+```math
+\begin{aligned}
+\Gamma &= \sqrt{1 + u^i u_i} \\
+v^i &= u^i/\Gamma
+\end{aligned}
+```
+
+In ideal MHD the electric field is $`E_i = -\epsilon_{ijk}\,v_\mathrm{fluid}^j B^k`$. It is computed at the particle from the interpolated $v_\mathrm{fluid}^i$ and $B^i$, so that $E_i B^i = 0$ there as well.
 
 > TODO: units and normalization of `q_over_m`.
