@@ -1,10 +1,15 @@
 #pragma once
 
 
+#include <memory>
+
 #include "diffeo/spacetimes/KerrBlackHole.hpp"
 #include "interp/em_interp.hpp"
 #include "odesys.hpp"
 
+/*
+The member functions are defined in mks_odesys.cpp, and explicitly instantiated there for both MHD values.
+*/
 template<oct::MHD Physics>
 struct EMGetterMKSGrid{
     using OctreeType = oct::EMInterpolator<Physics, adm::KerrMKS3D<double>>;
@@ -12,60 +17,28 @@ struct EMGetterMKSGrid{
 
     double alpha, h, r0;
 
-    inline static const auto& epsilon = OctreeType::epsilon;
+    static const typename OctreeType::LeviCivita& epsilon;
 
-    explicit EMGetterMKSGrid(std::shared_ptr<OctreeType> interp) :
-        interpolator(std::move(interp)){
-            alpha = interpolator->metric().alpha;
-            h = interpolator->metric().h;
-            r0 = interpolator->metric().r0;
-        }
+    explicit EMGetterMKSGrid(std::shared_ptr<OctreeType> interp);
 
-    void operator()(CoVector<double, 3>& e, Vector<double, 3>& b, const Coordinates<CKS3D, double>& x_cks) const {
-            constexpr Idx<0> I; constexpr Idx<1> J; constexpr Idx<2> K;
-
-            Coordinates<MKS3D, double> x_mks;
-            Jacobian<double, CKS3D, MKS3D> jac;
-            get_coords_and_dxdX(x_mks, jac, x_cks, alpha, h, r0);
-
-            if constexpr (Physics == oct::MHD::Resistive) {
-                if(!interpolator->interp_em(b, e, x_mks)){
-                    b.fastor().fill(std::numeric_limits<double>::quiet_NaN());
-                    e.fastor().fill(std::numeric_limits<double>::quiet_NaN());
-                    return;
-                }
-
-                b(I) = jac(I, J) * b(J);
-
-                Jacobian<double, MKS3D, CKS3D> jac_inv = jac.inv();
-                e(I) = jac_inv(J, I) * e(J);
-            } else {
-                // Ideal MHD case.
-                // Can avoid calling jac.inv(), so optimizing this branch separately
-                Vector<double, 3> v;
-                if(!interpolator->interp_bv(b, v, x_mks)){
-                    b.fastor().fill(std::numeric_limits<double>::quiet_NaN());
-                    e.fastor().fill(std::numeric_limits<double>::quiet_NaN());
-                    return;
-                }
-
-                b(I) = jac(I, J) * b(J);
-                v(I) = jac(I, J) * v(J);
-                const double sqrt_g = adm::KerrCKS3D<double>{{}, alpha}.sqrt_gdet(x_cks); //NOLINT
-
-                e(I) = -sqrt_g * epsilon(I, J, K) * v(J) * b(K);
-
-            }
-            
-
-    }
+    void operator()(CoVector<double, 3>& e, Vector<double, 3>& b, const Coordinates<CKS3D, double>& x_cks) const;
 };
 
 template<oct::MHD Physics>
-GRLorentz<double, adm::KerrCKS3D<double>, EMGetterMKSGrid<Physics>> lorentz_force_from_mks_grid(
-    std::shared_ptr<oct::EMInterpolator<Physics, adm::KerrMKS3D<double>>> interpolator, double q_over_m){
-    const double alpha = interpolator->metric().alpha; // before the move
-    return get_lorentz_force_odesys(
-        EMGetterMKSGrid<Physics>(std::move(interpolator)),
-        adm::KerrCKS3D<double>{{}, alpha}, q_over_m); //NOLINT
-}
+using MKSGridLorentz = GRLorentz<double, adm::KerrCKS3D<double>, EMGetterMKSGrid<Physics>>;
+
+template<oct::MHD Physics>
+MKSGridLorentz<Physics> lorentz_force_from_mks_grid(
+    std::shared_ptr<oct::EMInterpolator<Physics, adm::KerrMKS3D<double>>> interpolator, double q_over_m);
+
+
+extern template struct EMGetterMKSGrid<oct::MHD::Ideal>;
+extern template struct EMGetterMKSGrid<oct::MHD::Resistive>;
+
+extern template struct GRLorentz<double, adm::KerrCKS3D<double>, EMGetterMKSGrid<oct::MHD::Ideal>>;
+extern template struct GRLorentz<double, adm::KerrCKS3D<double>, EMGetterMKSGrid<oct::MHD::Resistive>>;
+
+extern template MKSGridLorentz<oct::MHD::Ideal> lorentz_force_from_mks_grid<oct::MHD::Ideal>(
+    std::shared_ptr<oct::EMInterpolator<oct::MHD::Ideal, adm::KerrMKS3D<double>>>, double);
+extern template MKSGridLorentz<oct::MHD::Resistive> lorentz_force_from_mks_grid<oct::MHD::Resistive>(
+    std::shared_ptr<oct::EMInterpolator<oct::MHD::Resistive, adm::KerrMKS3D<double>>>, double);

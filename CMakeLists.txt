@@ -16,34 +16,48 @@ add_subdirectory(external/diffeo)
 
 file(GLOB_RECURSE GR_PARTICLES_HEADERS CONFIGURE_DEPENDS src/*.hpp)
 
-add_library(gr-particles INTERFACE)
-target_sources(gr-particles INTERFACE FILE_SET HEADERS BASE_DIRS src FILES ${GR_PARTICLES_HEADERS})
-target_link_libraries(gr-particles INTERFACE odecraft::odecraft diffeo::diffeo)
+set(GR_PARTICLES_SOURCES
+    src/interp/Octree.cpp
+    src/interp/em_interp.cpp
+    src/interp/BhacInterp.cpp
+    src/pusher/mks_odesys.cpp
+)
+
+# With the flags odecraft compiles odecraft::crafted with. DEBUG is odecraft's option
+function(gr_particles_compile_flags target)
+    target_compile_options(${target} PRIVATE
+        -fopenmp-simd
+        -Wall -Wextra -Wpedantic -Wshadow -Wno-sign-conversion -Wno-unused-parameter
+    )
+
+    if(DEBUG OR CMAKE_BUILD_TYPE STREQUAL "Debug")
+        target_compile_options(${target} PRIVATE -O0 -g3 -UNDEBUG)
+    else()
+        # GCC's -flto=auto links in parallel; Clang takes plain -flto
+        set(GR_PARTICLES_LTO $<IF:$<CXX_COMPILER_ID:GNU>,-flto=auto,-flto>)
+        target_compile_options(${target} PRIVATE
+            -O3 ${GR_PARTICLES_LTO} -funroll-loops -DNDEBUG -g0 -fno-math-errno -fno-trapping-math
+        )
+        target_link_options(${target} PRIVATE ${GR_PARTICLES_LTO})
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            target_compile_options(${target} PRIVATE -finline-functions -finline-limit=10000)
+        endif()
+    endif()
+endfunction()
+
+# An object library: its objects are linked straight into the executable, so LTO sees
+# all of them (a static archive of GCC LTO objects would need gcc-ar)
+add_library(gr-particles OBJECT ${GR_PARTICLES_SOURCES})
+target_sources(gr-particles PUBLIC FILE_SET HEADERS BASE_DIRS src FILES ${GR_PARTICLES_HEADERS})
+target_link_libraries(gr-particles PUBLIC odecraft::odecraft diffeo::diffeo)
+gr_particles_compile_flags(gr-particles)
 
 # Adds gr-particles_verify_interface_header_sets, which compiles each header on its own. It is
 # not built by default, but its sources give compile_commands.json an entry for every header.
 set_target_properties(gr-particles PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
 
 # ----------- Executable ---------------
-# With the flags odecraft compiles odecraft::crafted with. DEBUG is odecraft's option
 
 add_executable(gr-particles-run src/io/main.cpp)
 target_link_libraries(gr-particles-run PRIVATE gr-particles)
-target_compile_options(gr-particles-run PRIVATE
-    -fopenmp-simd
-    -Wall -Wextra -Wpedantic -Wshadow -Wno-sign-conversion -Wno-unused-parameter
-)
-
-if(DEBUG OR CMAKE_BUILD_TYPE STREQUAL "Debug")
-    target_compile_options(gr-particles-run PRIVATE -O0 -g3 -UNDEBUG)
-else()
-    # GCC's -flto=auto links in parallel; Clang takes plain -flto
-    set(GR_PARTICLES_LTO $<IF:$<CXX_COMPILER_ID:GNU>,-flto=auto,-flto>)
-    target_compile_options(gr-particles-run PRIVATE
-        -O3 ${GR_PARTICLES_LTO} -funroll-loops -DNDEBUG -g0 -fno-math-errno -fno-trapping-math
-    )
-    target_link_options(gr-particles-run PRIVATE ${GR_PARTICLES_LTO})
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        target_compile_options(gr-particles-run PRIVATE -finline-functions -finline-limit=10000)
-    endif()
-endif()
+gr_particles_compile_flags(gr-particles-run)
