@@ -9,7 +9,7 @@ using namespace geom;
 
 /*
 Generic over the em-field getter and the metric, so it is defined in this header.
-Specific instantiations can be compiled once in a .cpp (see mks_odesys.cpp).
+Specific instantiations can be compiled once in a .cpp, with extern template declarations here.
 */
 template<typename T, typename ADM, typename Callable>
 struct GRLorentz{
@@ -23,7 +23,7 @@ struct GRLorentz{
     using CoordSys = typename ADM::CoordSys;
     using Coords = Coordinates<CoordSys, T>;
 
-    Callable em; // em(e_i_out, b^i_out, x^i_in)
+    Callable em; // em(e_i_out, b^i_out, x^i_in, sqrt(g))
     ADM metric;
     T q_over_m = 0;
 
@@ -67,7 +67,7 @@ void GRLorentz<T, ADM, Callable>::Rhs(State<T>& out, const T& /*t*/, const State
     // --------- du_i/dt = -dH/dx^i ---------
     CoVector<T, 3> co_e;
     Vector<T, 3> b;
-    this->em(co_e, b, x);
+    this->em(co_e, b, x, geo.sqrt_gdet);
 
     // geo.ddx_gcov_contracted(i) = u^j u^k d_i g_jk
     CoVector<T, 3> co_udot;

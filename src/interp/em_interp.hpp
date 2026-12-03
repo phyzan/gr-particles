@@ -3,6 +3,7 @@
 #include "Octree.hpp"
 #include "diffeo/spacetimes/KerrBlackHole.hpp"
 #include <diffeo/diffeo.hpp>
+#include <memory>
 
 
 namespace oct{
@@ -15,23 +16,17 @@ enum class MHD : uint8_t {
 };
 
 
-/*
-The member functions are defined in em_interp.cpp, and explicitly instantiated there for
-MetricType = adm::KerrMKS3D<double> (see the extern templates at the bottom).
-Another metric needs its own explicit instantiation in em_interp.cpp.
-*/
+
 template<MHD Physics, typename MetricType>
-class EMInterpolator : public oct::OctreeInterp{
+class EMInterpolator {
 public:
-    using Base = oct::OctreeInterp;
+    using metric_type = MetricType;
     using CoordSys = typename MetricType::CoordSys;
     using LeviCivita = Tensor<double, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>>;
 
     static const LeviCivita epsilon;
 
-    using Base::Base;
-
-    EMInterpolator();
+    EMInterpolator() = delete;
 
     static constexpr size_t B_FIELD_IDX() {
         return 0;
@@ -46,6 +41,29 @@ public:
         return 6;
     }
 
+    EMInterpolator(std::shared_ptr<Grid> grid, MetricType metric) : tree_(std::make_shared<OctreeInterp>(std::move(grid))), metric_(std::move(metric)) {
+        // ---------- Load necessary cell-centered fields ----------
+        this->tree_->add_field("b^1", {0, 0, 0});
+        this->tree_->add_field("b^2", {0, 0, 0});
+        this->tree_->add_field("b^3", {0, 0, 0});
+        this->tree_->add_field("v^1", {0, 0, 0});
+        this->tree_->add_field("v^2", {0, 0, 0});
+        this->tree_->add_field("v^3", {0, 0, 0});
+        // ----------------------------------------------------------
+
+        if constexpr (Physics == MHD::Resistive) {
+            this->tree_->add_field("e_1", {0, 0, 0});
+            this->tree_->add_field("e_2", {0, 0, 0});
+            this->tree_->add_field("e_3", {0, 0, 0});
+        }
+    }
+
+    /// @brief The octree with the fields, read-only: copies of an EMInterpolator share it, and interp_both()
+    /// relies on the field indices above. Derived loaders register and fill the fields through `tree_`.
+    const OctreeInterp& tree() const{
+        return *tree_;
+    }
+
     const MetricType& metric() const;
 
     /// @brief fields = [b, v] or [b, e]
@@ -57,6 +75,7 @@ public:
 
 protected:
 
+    std::shared_ptr<oct::OctreeInterp> tree_;
     MetricType metric_{};
 
 private:

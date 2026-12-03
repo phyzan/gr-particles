@@ -4,3 +4,6 @@
 [submodule "external/diffeo"]
 	path = external/diffeo
 	url = https://github.com/phyzan/diffeo
+[submodule "external/tome"]
+	path = external/tome
+	url = https://github.com/phyzan/tome

@@ -9,23 +9,6 @@ const typename EMInterpolator<Physics, MetricType>::LeviCivita EMInterpolator<Ph
     return out;
 }();
 
-template<MHD Physics, typename MetricType>
-EMInterpolator<Physics, MetricType>::EMInterpolator() {
-    // ---------- Load necessary cell-centered fields ----------
-    this->add_field("b^1", {0, 0, 0});
-    this->add_field("b^2", {0, 0, 0});
-    this->add_field("b^3", {0, 0, 0});
-    this->add_field("v^1", {0, 0, 0});
-    this->add_field("v^2", {0, 0, 0});
-    this->add_field("v^3", {0, 0, 0});
-    // ----------------------------------------------------------
-
-    if constexpr (Physics == MHD::Resistive) {
-        this->add_field("e_1", {0, 0, 0});
-        this->add_field("e_2", {0, 0, 0});
-        this->add_field("e_3", {0, 0, 0});
-    }
-}
 
 template<MHD Physics, typename MetricType>
 const MetricType& EMInterpolator<Physics, MetricType>::metric() const {
@@ -92,27 +75,27 @@ bool EMInterpolator<Physics, MetricType>::interp_bv(Vector<double, 3>& b_out, Ve
 template<MHD Physics, typename MetricType>
 template<size_t SECOND_FIELD_OFFSET>
 bool EMInterpolator<Physics, MetricType>::interp_both(std::array<double, 6>& out, const Coordinates<CoordSys, double>& coords) const {
-    const int leaf_idx = grid_->find_leaf(coords.data);
+    const int leaf_idx = tree_->grid()->find_leaf(coords.data);
     if (leaf_idx == -1){
         return false;
     } else {
-        const Leaf leaf = grid_->leaves()[leaf_idx]; // Cheap to copy
-        const std::array<int, 3> nx = grid_->meshblock();
+        const Leaf leaf = tree_->grid()->leaves()[leaf_idx]; // Cheap to copy
+        const std::array<int, 3> nx = tree_->grid()->meshblock();
 
         std::array<double, 8> weight;
-        std::array<std::array<int, 2>, 3> cell = fill_weight(
+        std::array<std::array<int, 2>, 3> cell = OctreeInterp::fill_weight(
             weight, {0, 0, 0},
             coords.data, nx, leaf.xmin,
-            grid_->dx(leaf.amr_lvl));
+            tree_->grid()->dx(leaf.amr_lvl));
 
-        const TopologicalGroup& group = this->data()[0];
+        const TopologicalGroup& group = tree_->data()[0];
         FView5D<const double> values = group.values();
         FView3D<const double> view3d(nullptr, values.shape(), 3);
         for (size_t q = 0; q < 3; ++q){
             view3d.set_data(values.ptr(0, 0, 0, B_FIELD_IDX() + q, leaf_idx));
-            out[q] = Base::interp_single(view3d, weight, cell);
+            out[q] = OctreeInterp::interp_single(view3d, weight, cell);
             view3d.set_data(values.ptr(0, 0, 0, SECOND_FIELD_OFFSET + q, leaf_idx));
-            out[q+3] = Base::interp_single(view3d, weight, cell);
+            out[q+3] = OctreeInterp::interp_single(view3d, weight, cell);
         }
 
         return true;

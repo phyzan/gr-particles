@@ -1,10 +1,10 @@
+#include "diffeo/spacetimes/KerrBlackHole.hpp"
 #include <array>
 #include <cmath>
 #include <iostream>
-#include <memory>
 #include <string>
 
-#include <pusher/mks_odesys.hpp>
+#include <pusher/grid_to_native.hpp>
 #include <interp/BhacInterp.hpp>
 #include <odecraft/odecraft.hpp>
 
@@ -28,14 +28,15 @@ int main(int argc, char** argv){
     const double h = 0.35;
     const double r0 = 0.0;
 
-    const double q_over_m = 1000000;
+    const double q_over_m = 1'000'000;
     const double rtol = 1e-12;
     const double atol = 1e-12;
 
-    std::shared_ptr<oct::EMInterpolator<Physics, adm::KerrMKS3D<double>>> tree =
-        std::make_shared<oct::bhac::BhacGridLoader<Physics>>(datfile, wnames, base_mesh, smin, smax, h, r0, true);
+    oct::bhac::DatFileReader reader(datfile, wnames, base_mesh, smin, smax);
 
-    const adm::KerrMKS3D<double>& metric_mks = tree->metric();
+    oct::bhac::BhacGridLoader<Physics> bhac_interp(reader, h, r0, true);
+
+    const adm::KerrMKS3D<double>& metric_mks = bhac_interp.metric();
     const double alpha = metric_mks.alpha;
 
     // ---------------- Initial conditions: comoving with the fluid ----------------
@@ -48,7 +49,7 @@ int main(int argc, char** argv){
     get_coords(x0_mks, x0_sks, h, r0);
 
     Vector<double, 3> b_x0, v_x0;
-    if (!tree->interp_bv(b_x0, v_x0, x0_mks)){
+    if (!bhac_interp.interp_bv(b_x0, v_x0, x0_mks)){
         std::cerr << "The initial position is outside the grid\n";
         return 1;
     }
@@ -87,7 +88,8 @@ int main(int argc, char** argv){
     atol_full.fill(atol);
 
     // ---------------- Integration ----------------
-    auto rhs = lorentz_force_from_mks_grid<Physics>(tree, q_over_m);
+
+    auto rhs = lorentz_force_from_grid<Physics>(bhac_interp, adm::KerrCKS3D<double>{.alpha=alpha},q_over_m, alpha, h, r0); // NOLINT
 
     const ode::Steppers::Id id = ode::Steppers::getID("RK45");
 

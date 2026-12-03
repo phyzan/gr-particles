@@ -34,6 +34,8 @@ public:
     static constexpr int a_idx = 3;
 
     DatFileReader(std::string datfile, std::string wnames, std::array<int, 3> base_mesh, double s_min, double s_max);
+    
+    const std::string& datfile() const;
 
     static std::vector<std::string>& read_wnames(std::vector<std::string>& out, std::string wnames);
 
@@ -114,7 +116,7 @@ class BhacGridLoader : public EMInterpolator<Physics, adm::KerrMKS3D<double>>{
 public:
     using Base = EMInterpolator<Physics, adm::KerrMKS3D<double>>;
 
-    BhacGridLoader(const std::string& datfile, const std::string& wnames, std::array<int, 3> base_mesh, double smin, double smax, double mks_h, double mks_r0, bool em_fields_only);
+    BhacGridLoader(const DatFileReader& reader, double mks_h, double mks_r0, bool em_fields_only);
 
     double time() const;
 

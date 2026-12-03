@@ -195,6 +195,8 @@ private:
 class OctreeInterp{
 public:
 
+    OctreeInterp(std::shared_ptr<Grid> grid) : grid_(std::move(grid)) {}
+
     virtual ~OctreeInterp() = default;
 
     // Interpolates every field at `coords` (trilinear, in code coordinates) into `worker`, ordered by global
@@ -230,10 +232,6 @@ public:
 
     const std::vector<TopologicalGroup>& data() const;
 
-protected:
-
-    static double interp_single(FView3D<const double> values, const std::array<double, 8>& weight, const std::array<std::array<int, 2>, 3>& cell);
-
     // Allocates the 5D arrays for each topological group, filled with NaN, and freezes the layout:
     // afterwards add_field() and allocate_data() throw, so views from values() stay valid
     void allocate_data();
@@ -242,6 +240,12 @@ protected:
     // Throws, leaving the fields unchanged, if `name` exists in any group, `topology` is invalid,
     // or allocate_data() was already called
     void add_field(std::string name, IndexType topology);
+
+    static double interp_single(FView3D<const double> values, const std::array<double, 8>& weight, const std::array<std::array<int, 2>, 3>& cell);
+    
+protected:
+
+    OctreeInterp() = default;
 
     // Snapshot grid
     std::shared_ptr<Grid> grid_;

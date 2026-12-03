@@ -13,6 +13,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Header-only dependencies: odecraft also brings in ndspan, xdiff and lazex
 add_subdirectory(external/odecraft)
 add_subdirectory(external/diffeo)
+add_subdirectory(external/tome) # brings in tomlplusplus
 
 file(GLOB_RECURSE GR_PARTICLES_HEADERS CONFIGURE_DEPENDS src/*.hpp)
 
@@ -20,7 +21,6 @@ set(GR_PARTICLES_SOURCES
     src/interp/Octree.cpp
     src/interp/em_interp.cpp
     src/interp/BhacInterp.cpp
-    src/pusher/mks_odesys.cpp
 )
 
 # With the flags odecraft compiles odecraft::crafted with. DEBUG is odecraft's option
@@ -49,7 +49,7 @@ endfunction()
 # all of them (a static archive of GCC LTO objects would need gcc-ar)
 add_library(gr-particles OBJECT ${GR_PARTICLES_SOURCES})
 target_sources(gr-particles PUBLIC FILE_SET HEADERS BASE_DIRS src FILES ${GR_PARTICLES_HEADERS})
-target_link_libraries(gr-particles PUBLIC odecraft::odecraft diffeo::diffeo)
+target_link_libraries(gr-particles PUBLIC odecraft::odecraft diffeo::diffeo tome)
 gr_particles_compile_flags(gr-particles)
 
 # Adds gr-particles_verify_interface_header_sets, which compiles each header on its own. It is
