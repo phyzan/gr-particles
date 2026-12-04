@@ -21,6 +21,7 @@ set(GR_PARTICLES_SOURCES
     src/interp/Octree.cpp
     src/interp/em_interp.cpp
     src/interp/BhacInterp.cpp
+    src/input/init.cpp
 )
 
 # With the flags odecraft compiles odecraft::crafted with. DEBUG is odecraft's option
@@ -58,6 +59,6 @@ set_target_properties(gr-particles PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
 
 # ----------- Executable ---------------
 
-add_executable(gr-particles-run src/io/main.cpp)
+add_executable(gr-particles-run src/main.cpp)
 target_link_libraries(gr-particles-run PRIVATE gr-particles)
 gr_particles_compile_flags(gr-particles-run)

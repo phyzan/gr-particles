@@ -101,7 +101,7 @@ DatFileReader::DatFileReader(std::string datfile, std::string wnames, const std:
     if (std::cmp_not_equal(nw, wnames_.size())){
         throw std::runtime_error(datfile + " has nw = " + std::to_string(nw) + ", but wnames lists " + std::to_string(wnames_.size()) + " names");
     }
-
+    
     const size_t trailer = 40 + 4 * 3 + 8 * static_cast<size_t>(npar);
     if (file_size < trailer){
         throw std::runtime_error(datfile + " is truncated");

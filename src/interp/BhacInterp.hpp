@@ -15,7 +15,6 @@
 #include "diffeo/spacetimes/KerrBlackHole.hpp"
 #include "em_interp.hpp"
 #include "interp/Octree.hpp"
-#include "utils.hpp"
 #include <diffeo/diffeo.hpp>
 
 
