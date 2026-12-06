@@ -228,9 +228,8 @@ BhacGridLoader<Physics>::BhacGridLoader(const DatFileReader& reader, const Real 
     : Base(
     reader.grid(),
     geom::adm::KerrMKS3D<Real>{
-        .alpha=reader.spin(),
-        .h=mks_h,
-        .r0=mks_r0,}),
+        {}, // NOLINT
+        reader.spin(), mks_h, mks_r0,}),
     mks_h_(mks_h), mks_r0_(mks_r0), rh_(adm::event_horizon(reader.spin())) {
 
     if (!(std::abs(mks_h) < 1)){
