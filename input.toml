@@ -29,6 +29,6 @@ r_max = 200 # Default: The radius at the outer grid edge
 q_over_m = 1
 mhd = "ideal"                # or "resistive"
 
-[particle]                   # initial conditions, in integration.coordinates
-position = [2.13, 0.2, 0.3]   # x^i: (x, y, z) in cks, (r, theta, phi_ks) in sks, (s, vartheta, phi_ks) in mks
-velocity = [4, 5, 5]   # u_i, the covariant spatial components of the 
+[particle]                   # initial conditions, whatever integration.coordinates is
+position = [3, 0.2, 0.3]   # x^i in sks: (r, theta, phi_ks)
+velocity = [4, 5, 5]   # u_i in cks: the covariant (u_x, u_y, u_z). This is (u_r, u_theta, u_phi) = (4, 5, 5) in sks

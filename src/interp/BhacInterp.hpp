@@ -32,7 +32,7 @@ public:
     static constexpr int m_idx = 2;
     static constexpr int a_idx = 3;
 
-    DatFileReader(std::string datfile, std::string wnames, std::array<int, 3> base_mesh, double s_min, double s_max);
+    DatFileReader(std::string datfile, std::string wnames, std::array<int, 3> base_mesh, Real s_min, Real s_max);
     
     const std::string& datfile() const;
 
@@ -40,13 +40,13 @@ public:
 
     const std::shared_ptr<Grid>& grid() const;
 
-    double time() const;
+    Real time() const;
 
     /// @brief The spin alpha = eqpar(a_), in units of M = eqpar(m_) = 1
-    double spin() const;
+    Real spin() const;
 
     /// @brief The adiabatic index eqpar(gamma_)
-    double adiabatic_index() const;
+    Real adiabatic_index() const;
 
     /// @brief The names of the cell-centered fields, in file order
     const std::vector<std::string>& wnames() const;
@@ -55,11 +55,11 @@ public:
 
     bool has_staggered_bfield() const;
 
-    /// @brief f(i, j, k, leaf) -> double&, for a specific cell-centered field
+    /// @brief f(i, j, k, leaf) -> Real&, for a specific cell-centered field
     template<typename Callable4D>
     void fill_cell_centered(Callable4D&& f, std::string_view field) const;
 
-    /// @brief f(i, j, k, leaf, s) -> double&, for all 3 components of the staggered magnetic field.
+    /// @brief f(i, j, k, leaf, s) -> Real&, for all 3 components of the staggered magnetic field.
     /// Component s = 0, 1, 2 (bs^1, bs^2, bs^3) sits on the faces normal to direction s, so f is called with
     /// one more index along s than the cells
     template<typename Callable5D>
@@ -73,17 +73,17 @@ private:
     // Reads n doubles, starting at byte `offset` of the file, into the buffer
     void read_to_buffer(std::streamoff offset, size_t n) const;
 
-    bool has_correct_shape(const FView3D<double>& view) const;
+    bool has_correct_shape(const FView3D<Real>& view) const;
 
     std::string filename_;
     mutable std::ifstream file_;
-    mutable std::vector<double> buffer;
+    mutable std::vector<double> buffer; // double, not Real: raw bytes of the .dat file, which stores 8-byte doubles
     std::vector<std::string> wnames_;
-    std::vector<double> eqpar_;
+    std::vector<double> eqpar_; // double, not Real: read raw from the .dat file
     std::shared_ptr<Grid> grid_;
     std::streamoff block_bytes_;
     size_t ncells_, nfaces_;
-    double time_;
+    Real time_;
     int nw_, nws_, npar_, leaf_count_;
 };
 
@@ -111,22 +111,22 @@ with Γ = lfac, and the lapse and β^i at the point where the metric is evaluate
 The member functions are defined in BhacInterp.cpp, and explicitly instantiated there for both MHD values.
 */
 template<MHD Physics>
-class BhacGridLoader : public EMInterpolator<Physics, adm::KerrMKS3D<double>>{
+class BhacGridLoader : public EMInterpolator<Physics, adm::KerrMKS3D<Real>>{
 public:
-    using Base = EMInterpolator<Physics, adm::KerrMKS3D<double>>;
+    using Base = EMInterpolator<Physics, adm::KerrMKS3D<Real>>;
 
-    BhacGridLoader(const DatFileReader& reader, double mks_h, double mks_r0, bool em_fields_only);
+    BhacGridLoader(const DatFileReader& reader, Real mks_h, Real mks_r0, bool em_fields_only);
 
-    double time() const;
+    Real time() const;
 
     /// @brief The spin alpha, in units of M = 1
-    double spin() const;
+    Real spin() const;
 
-    double r_bh() const;
+    Real r_bh() const;
 
-    double mks_h() const;
+    Real mks_h() const;
 
-    double mks_r0() const;
+    Real mks_r0() const;
 
 private:
 
@@ -161,7 +161,7 @@ private:
 
         v^i = γ^ij (S_j - sqrt(γ) [jkl] E^k B^l) / ξ,   E_i = γ_ij E^j
     */
-    void fill_velocity(const FArray4D<double>& xi_all);
+    void fill_velocity(const FArray4D<Real>& xi_all);
 
     /*
     Fills those of lfac, rho and p that the .dat does not have, from D = Γρ, Γ = lfac and ξ = Γ²ρh.
@@ -171,12 +171,12 @@ private:
 
         ρ = D / Γ,   p = (ξ/Γ² - ρ) (γ - 1)/γ,     both clamped at 0
     */
-    void fill_primitives(const DatFileReader& reader, const FArray4D<double>& xi_all);
+    void fill_primitives(const DatFileReader& reader, const FArray4D<Real>& xi_all);
 
-    double time_; // simulation time of the snapshot
-    double mks_h_;  // BHAC's coordpar(h_)
-    double mks_r0_; // BHAC's coordpar(R0_)
-    double rh_; // the black hole radius, 1 + sqrt(1 - a*a)
+    Real time_; // simulation time of the snapshot
+    Real mks_h_;  // BHAC's coordpar(h_)
+    Real mks_r0_; // BHAC's coordpar(R0_)
+    Real rh_; // the black hole radius, 1 + sqrt(1 - a*a)
 };
 
 
@@ -188,8 +188,8 @@ extern template class BhacGridLoader<MHD::Resistive>;
 
 template<typename Callable4D>
 void DatFileReader::fill_cell_centered(Callable4D&& f, const std::string_view field) const {
-    static_assert(std::is_invocable_r_v<double&, Callable4D&, int, int, int, int>,
-                  "f(i, j, k, leaf) must be callable with ints, and return double&. A lambda needs an explicit -> double&");
+    static_assert(std::is_invocable_r_v<Real&, Callable4D&, int, int, int, int>,
+                  "f(i, j, k, leaf) must be callable with ints, and return Real&. A lambda needs an explicit -> Real&");
     const int q = this->cell_centered_idx(field);
     const std::array<int, 3> mb = this->grid()->meshblock();
     for (int l = 0; l < leaf_count_; ++l){
@@ -206,8 +206,8 @@ void DatFileReader::fill_cell_centered(Callable4D&& f, const std::string_view fi
 
 template<typename Callable5D>
 void DatFileReader::fill_staggered_bfield(Callable5D&& f) const {
-    static_assert(std::is_invocable_r_v<double&, Callable5D&, int, int, int, int, int>,
-                  "f(i, j, k, leaf, s) must be callable with ints, and return double&. A lambda needs an explicit -> double&");
+    static_assert(std::is_invocable_r_v<Real&, Callable5D&, int, int, int, int, int>,
+                  "f(i, j, k, leaf, s) must be callable with ints, and return Real&. A lambda needs an explicit -> Real&");
     if (nws_ != 3){
         throw std::runtime_error(filename_ + " has no staggered magnetic field");
     }

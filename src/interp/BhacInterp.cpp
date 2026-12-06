@@ -41,21 +41,21 @@ at the lower face, the center and the upper face). BHAC evaluates the metric of 
 so the cell-centered data must be paired with the metric there, not at the cell center.
 */
 template<typename SqrtGamma>
-std::array<double, 3> barycenter(const std::array<double, 3>& center, const std::array<double, 3>& dx, SqrtGamma&& sqrt_gamma){
-    constexpr std::array<double, 3> simpson{1, 4, 1};
-    std::array<double, 3> moment{};
-    double volume = 0;
+std::array<Real, 3> barycenter(const std::array<Real, 3>& center, const std::array<Real, 3>& dx, SqrtGamma&& sqrt_gamma){
+    constexpr std::array<Real, 3> simpson{1, 4, 1};
+    std::array<Real, 3> moment{};
+    Real volume = 0;
     for (int c = 0; c < 3; ++c){
         for (int b = 0; b < 3; ++b){
             for (int a = 0; a < 3; ++a){
                 const std::array<int, 3> q{a, b, c}; // 0, 1, 2 -> lower face, center, upper face
-                std::array<double, 3> x;
-                double weight = 1;
+                std::array<Real, 3> x;
+                Real weight = 1;
                 for (int d = 0; d < 3; ++d){
                     x[d] = center[d] + (q[d] - 1) * dx[d] / 2;
                     weight *= simpson[q[d]];
                 }
-                const double dv = weight * sqrt_gamma(x);
+                const Real dv = weight * sqrt_gamma(x);
                 volume += dv;
                 for (int d = 0; d < 3; ++d){
                     moment[d] += dv * x[d];
@@ -76,7 +76,7 @@ std::array<double, 3> barycenter(const std::array<double, 3>& center, const std:
 
 // ============================ DatFileReader ============================
 
-DatFileReader::DatFileReader(std::string datfile, std::string wnames, const std::array<int, 3> base_mesh, const double s_min, const double s_max) : filename_(std::move(datfile)), file_(filename_, std::ios::binary | std::ios::ate){
+DatFileReader::DatFileReader(std::string datfile, std::string wnames, const std::array<int, 3> base_mesh, const Real s_min, const Real s_max) : filename_(std::move(datfile)), file_(filename_, std::ios::binary | std::ios::ate){
     if (!filename_.ends_with(".dat")){
         throw std::runtime_error("Expected .dat file from BHAC output");
     }
@@ -92,7 +92,7 @@ DatFileReader::DatFileReader(std::string datfile, std::string wnames, const std:
     file.seekg(-40, std::ios::end);
 
     const auto [nleafs, levmax, ndim, ndir, nw, nws, npar, it] = detail::read_raw<std::array<int, 8>>(file);
-    this->time_ = detail::read_raw<double>(file);
+    this->time_ = detail::read_raw<double>(file); // the file stores a double
     this->nw_ = nw;
     this->nws_ = nws;
     this->npar_ = npar;
@@ -135,8 +135,8 @@ DatFileReader::DatFileReader(std::string datfile, std::string wnames, const std:
     file.seekg(static_cast<std::streamoff>(data_bytes));
     detail::read_raw(file, is_leaf.data(), nnodes);
 
-    const std::array<double, 3> x_low = {s_min, 0, 0};
-    const std::array<double, 3> x_high = {s_max, std::numbers::pi, 2*std::numbers::pi};
+    const std::array<Real, 3> x_low = {s_min, 0, 0};
+    const std::array<Real, 3> x_high = {s_max, std::numbers::pi, 2*std::numbers::pi};
 
     // Allocating a grid in the dat reader is requires so that the leaf count is known, to properly iterate over the raw bytes of the file
     this->grid_ = std::make_shared<Grid>(base_mesh, meshblock, x_low, x_high, is_leaf, nnodes, nleafs, levmax);
@@ -169,15 +169,15 @@ const std::shared_ptr<Grid>& DatFileReader::grid() const {
     return grid_;
 }
 
-double DatFileReader::time() const {
+Real DatFileReader::time() const {
     return time_;
 }
 
-double DatFileReader::spin() const {
+Real DatFileReader::spin() const {
     return eqpar_[a_idx];
 }
 
-double DatFileReader::adiabatic_index() const {
+Real DatFileReader::adiabatic_index() const {
     return eqpar_[gamma_idx];
 }
 
@@ -210,7 +210,7 @@ void DatFileReader::read_to_buffer(const std::streamoff offset, const size_t n) 
     }
 }
 
-bool DatFileReader::has_correct_shape(const FView3D<double>& view) const {
+bool DatFileReader::has_correct_shape(const FView3D<Real>& view) const {
     const std::array<int, 3> mb = this->grid()->meshblock();
     for (int d = 0; d < 3; ++d){
         if (std::cmp_not_equal(mb[d], view.shape(d))){
@@ -224,10 +224,10 @@ bool DatFileReader::has_correct_shape(const FView3D<double>& view) const {
 // ============================ BhacGridLoader ============================
 
 template<MHD Physics>
-BhacGridLoader<Physics>::BhacGridLoader(const DatFileReader& reader, const double mks_h, const double mks_r0, const bool em_fields_only)
+BhacGridLoader<Physics>::BhacGridLoader(const DatFileReader& reader, const Real mks_h, const Real mks_r0, const bool em_fields_only)
     : Base(
     reader.grid(),
-    geom::adm::KerrMKS3D<double>{
+    geom::adm::KerrMKS3D<Real>{
         .alpha=reader.spin(),
         .h=mks_h,
         .r0=mks_r0,}),
@@ -280,8 +280,8 @@ BhacGridLoader<Physics>::BhacGridLoader(const DatFileReader& reader, const doubl
 
     // ---------------- Derive the rest --------------------
     const std::array<int, 3> mb = this->tree_->grid()->meshblock();
-    FArray4D<double> xi(mb[0], mb[1], mb[2], this->tree_->grid()->leaves().size());
-    reader.fill_cell_centered([&](const int i, const int j, const int k, const int l) -> double& {
+    FArray4D<Real> xi(mb[0], mb[1], mb[2], this->tree_->grid()->leaves().size());
+    reader.fill_cell_centered([&](const int i, const int j, const int k, const int l) -> Real& {
         return xi(i, j, k, l);
     }, "xi");
 
@@ -295,27 +295,27 @@ BhacGridLoader<Physics>::BhacGridLoader(const DatFileReader& reader, const doubl
 }
 
 template<MHD Physics>
-double BhacGridLoader<Physics>::time() const {
+Real BhacGridLoader<Physics>::time() const {
     return time_;
 }
 
 template<MHD Physics>
-double BhacGridLoader<Physics>::spin() const {
+Real BhacGridLoader<Physics>::spin() const {
     return this->metric().alpha;
 }
 
 template<MHD Physics>
-double BhacGridLoader<Physics>::r_bh() const {
+Real BhacGridLoader<Physics>::r_bh() const {
     return rh_;
 }
 
 template<MHD Physics>
-double BhacGridLoader<Physics>::mks_h() const {
+Real BhacGridLoader<Physics>::mks_h() const {
     return mks_h_;
 }
 
 template<MHD Physics>
-double BhacGridLoader<Physics>::mks_r0() const {
+Real BhacGridLoader<Physics>::mks_r0() const {
     return mks_r0_;
 }
 
@@ -354,10 +354,10 @@ int BhacGridLoader<Physics>::cell_var_idx(const std::string& stored) const {
 
 template<MHD Physics>
 void BhacGridLoader<Physics>::load(const DatFileReader& reader, const std::string& name, const std::string& stored){
-    FView5D<double> values = this->tree_->values({0, 0, 0});
+    FView5D<Real> values = this->tree_->values({0, 0, 0});
     const int q = this->cell_var_idx(stored);
     reader.fill_cell_centered(
-        [&](const int i, const int j, const int k, const int l) -> double& {
+        [&](const int i, const int j, const int k, const int l) -> Real& {
             return values(i, j, k, q, l);
         },
     name);
@@ -365,54 +365,54 @@ void BhacGridLoader<Physics>::load(const DatFileReader& reader, const std::strin
 
 template<MHD Physics>
 void BhacGridLoader<Physics>::load_staggered_bfield(const DatFileReader& reader){
-    std::array<FView5D<double>, 3> values{this->tree_->values(face_topology(0)), this->tree_->values(face_topology(1)), this->tree_->values(face_topology(2))};
+    std::array<FView5D<Real>, 3> values{this->tree_->values(face_topology(0)), this->tree_->values(face_topology(1)), this->tree_->values(face_topology(2))};
     std::array<int, 3> q;
     for (int s = 0; s < 3; ++s){
         q[s] = this->tree_->find_group(face_topology(s))->var_idx(staggered_name(s));
     }
-    reader.fill_staggered_bfield([&](const int i, const int j, const int k, const int l, const int s) -> double& {
+    reader.fill_staggered_bfield([&](const int i, const int j, const int k, const int l, const int s) -> Real& {
         return values[s](i, j, k, q[s], l);
     });
 }
 
 template<MHD Physics>
-void BhacGridLoader<Physics>::fill_velocity(const FArray4D<double>& xi_all){
+void BhacGridLoader<Physics>::fill_velocity(const FArray4D<Real>& xi_all){
     // Not i, j, k: inside the cell loop below those are the int cell indices, and a tensor
     // called with ints is plain (bounds-checked) element access, not an einsum.
     constexpr Idx<0> ii; constexpr Idx<1> jj; constexpr Idx<2> kk;
 
-    const auto sqrt_gamma = [this](const std::array<double, 3>& x){
-        return this->metric().sqrt_gdet(Coordinates<MKS3D, double>{x});
+    const auto sqrt_gamma = [this](const std::array<Real, 3>& x){
+        return this->metric().sqrt_gdet(Coordinates<MKS3D, Real>{x});
     };
     constexpr size_t b_idx = Base::B_FIELD_IDX();
     constexpr size_t v_idx = Base::V_FIELD_IDX();
 
-    FView5D<double> values = this->tree_->values({0, 0, 0});
-    MetricTensor<double, MKS3D> gcov;
-    InverseMetricTensor<double, MKS3D> gcont;
+    FView5D<Real> values = this->tree_->values({0, 0, 0});
+    MetricTensor<Real, MKS3D> gcov;
+    InverseMetricTensor<Real, MKS3D> gcont;
     const int leaf_count = static_cast<int>(this->tree_->grid()->leaves().size());
     for (int l = 0; l < leaf_count; ++l){
-        this->tree_->grid()->for_ijk_coords([&](const int i, const int j, const int k, const std::array<double, 3>& center, const std::array<double, 3>& dx){
-            const Coordinates<MKS3D, double> x{detail::barycenter(center, dx, sqrt_gamma)};
+        this->tree_->grid()->for_ijk_coords([&](const int i, const int j, const int k, const std::array<Real, 3>& center, const std::array<Real, 3>& dx){
+            const Coordinates<MKS3D, Real> x{detail::barycenter(center, dx, sqrt_gamma)};
             this->metric().fill_gcov(gcov, x);
             gcov.get_inverse(gcont);
 
-            Vector<double, 3> b, v;
-            CoVector<double, 3> s;
+            Vector<Real, 3> b, v;
+            CoVector<Real, 3> s;
             for (size_t d = 0; d < 3; ++d){
                 b(d) = values(i, j, k, b_idx + d, l);
                 s(d) = values(i, j, k, v_idx + d, l);
             }
-            const double xi = xi_all(i, j, k, l);
+            const Real xi = xi_all(i, j, k, l);
 
             if constexpr (Physics == MHD::Resistive){
                 constexpr size_t e_idx = Base::E_FIELD_IDX();
-                const double sqrt_g = this->metric().sqrt_gdet(x);
-                Vector<double, 3> e; // E^i
+                const Real sqrt_g = this->metric().sqrt_gdet(x);
+                Vector<Real, 3> e; // E^i
                 for (size_t d = 0; d < 3; ++d){
                     e(d) = values(i, j, k, e_idx + d, l);
                 }
-                CoVector<double, 3> co_e, e_x_b; // E_i, (E cross B)_i
+                CoVector<Real, 3> co_e, e_x_b; // E_i, (E cross B)_i
                 co_e(ii) = gcov(ii, jj) * e(jj);
                 e_x_b(ii) = sqrt_g * Base::epsilon(ii, jj, kk) * e(jj) * b(kk);
                 v(ii) = gcont(ii, jj) * (1/xi) * (s(jj) - e_x_b(jj));
@@ -420,9 +420,9 @@ void BhacGridLoader<Physics>::fill_velocity(const FArray4D<double>& xi_all){
                     values(i, j, k, e_idx + d, l) = co_e(d);
                 }
             } else {
-                const double sb = s(ii) * b(ii); // s_i * b^i
-                const double bsq = gcov(ii, jj) * b(ii) * b(jj);
-                Vector<double, 3> s_up;
+                const Real sb = s(ii) * b(ii); // s_i * b^i
+                const Real bsq = gcov(ii, jj) * b(ii) * b(jj);
+                Vector<Real, 3> s_up;
                 s_up(ii) = gcont(ii, jj) * s(jj);
                 v(ii) = (1/(xi + bsq)) * (s_up(ii) + sb/xi * b(ii));
             }
@@ -434,8 +434,8 @@ void BhacGridLoader<Physics>::fill_velocity(const FArray4D<double>& xi_all){
 }
 
 template<MHD Physics>
-void BhacGridLoader<Physics>::fill_primitives(const DatFileReader& reader, const FArray4D<double>& xi_all){
-    const double gm1_over_g = (reader.adiabatic_index() - 1) / reader.adiabatic_index();
+void BhacGridLoader<Physics>::fill_primitives(const DatFileReader& reader, const FArray4D<Real>& xi_all){
+    const Real gm1_over_g = (reader.adiabatic_index() - 1) / reader.adiabatic_index();
     const bool has_lfac = reader.has_cell_centered("lfac");
     const bool has_rho = reader.has_cell_centered("rho");
     const bool has_p = reader.has_cell_centered("p");
@@ -446,32 +446,32 @@ void BhacGridLoader<Physics>::fill_primitives(const DatFileReader& reader, const
     constexpr size_t v_idx = Base::V_FIELD_IDX();
     constexpr Idx<0> ii; constexpr Idx<1> jj;
 
-    const auto sqrt_gamma = [this](const std::array<double, 3>& x){
-        return this->metric().sqrt_gdet(Coordinates<MKS3D, double>{x});
+    const auto sqrt_gamma = [this](const std::array<Real, 3>& x){
+        return this->metric().sqrt_gdet(Coordinates<MKS3D, Real>{x});
     };
-    FView5D<double> values = this->tree_->values({0, 0, 0});
+    FView5D<Real> values = this->tree_->values({0, 0, 0});
     const int leaf_count = static_cast<int>(this->tree_->grid()->leaves().size());
     for (int l = 0; l < leaf_count; ++l){
-        this->tree_->grid()->for_ijk_coords([&](const int i, const int j, const int k, const std::array<double, 3>& center, const std::array<double, 3>& dx){
+        this->tree_->grid()->for_ijk_coords([&](const int i, const int j, const int k, const std::array<Real, 3>& center, const std::array<Real, 3>& dx){
             if (!has_lfac){
-                MetricTensor<double, MKS3D> gcov;
-                this->metric().fill_gcov(gcov, Coordinates<MKS3D, double>{detail::barycenter(center, dx, sqrt_gamma)});
-                Vector<double, 3> v;
+                MetricTensor<Real, MKS3D> gcov;
+                this->metric().fill_gcov(gcov, Coordinates<MKS3D, Real>{detail::barycenter(center, dx, sqrt_gamma)});
+                Vector<Real, 3> v;
                 for (size_t d = 0; d < 3; ++d){
                     v(d) = values(i, j, k, v_idx + d, l);
                 }
-                const double vsq = gcov(ii, jj) * v(ii) * v(jj);
+                const Real vsq = gcov(ii, jj) * v(ii) * v(jj);
                 values(i, j, k, lfac_idx, l) = 1/std::sqrt(1 - vsq);
             }
             // Clamped at 0: in cold gas ξ/Γ² ≈ ρ, and the subtraction can round to slightly below 0.
             // std::max keeps a NaN, so a bad cell is not hidden.
-            const double lfac = values(i, j, k, lfac_idx, l);
+            const Real lfac = values(i, j, k, lfac_idx, l);
             if (!has_rho){
-                values(i, j, k, rho_idx, l) = std::max(values(i, j, k, d_idx, l) / lfac, 0.0);
+                values(i, j, k, rho_idx, l) = std::max(values(i, j, k, d_idx, l) / lfac, static_cast<Real>(0.0));
             }
             if (!has_p){
-                const double rho = values(i, j, k, rho_idx, l);
-                values(i, j, k, p_idx, l) = std::max((xi_all(i, j, k, l) / (lfac * lfac) - rho) * gm1_over_g, 0.0);
+                const Real rho = values(i, j, k, rho_idx, l);
+                values(i, j, k, p_idx, l) = std::max((xi_all(i, j, k, l) / (lfac * lfac) - rho) * gm1_over_g, static_cast<Real>(0.0));
             }
         }, this->tree_->grid()->leaves()[l], {0, 0, 0});
     }

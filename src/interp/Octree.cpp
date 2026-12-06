@@ -32,11 +32,11 @@ TopologicalGroup::TopologicalGroup(IndexType topology) : topology_(topology) {
     }
 }
 
-FView5D<const double> TopologicalGroup::values() const {
+FView5D<const Real> TopologicalGroup::values() const {
     return values_.view();
 }
 
-FView4D<const double> TopologicalGroup::values(const int leaf) const {
+FView4D<const Real> TopologicalGroup::values(const int leaf) const {
     return const_cast<TopologicalGroup*>(this)->values(leaf);
 }
 
@@ -60,13 +60,13 @@ size_t TopologicalGroup::nvars() const {
     return names_.size();
 }
 
-FView5D<double> TopologicalGroup::values() {
+FView5D<Real> TopologicalGroup::values() {
     return values_.view();
 }
 
-FView4D<double> TopologicalGroup::values(const int leaf) {
+FView4D<Real> TopologicalGroup::values(const int leaf) {
     assert((leaf >= 0 && leaf < this->values_.shape(4)) && "Leaf index out of bounds");
-    return FView4D<double>{values_.ptr(0, 0, 0, 0, leaf), values_.shape(0), values_.shape(1), values_.shape(2), values_.shape(3)};
+    return FView4D<Real>{values_.ptr(0, 0, 0, 0, leaf), values_.shape(0), values_.shape(1), values_.shape(2), values_.shape(3)};
 }
 
 void TopologicalGroup::add_name(std::string name){
@@ -89,8 +89,8 @@ void TopologicalGroup::allocate(const std::array<int, 3> meshblock, size_t leaf_
 Grid::Grid(
     std::array<int, 3> mesh,
     std::array<int, 3> meshblock,
-    std::array<double, 3> x_low,
-    std::array<double, 3> x_high,
+    std::array<Real, 3> x_low,
+    std::array<Real, 3> x_high,
     const std::vector<int>& is_leaf,
     size_t node_count,
     size_t leaf_count,
@@ -125,9 +125,9 @@ Grid::Grid(
     }
 }
 
-int Grid::find_leaf(const std::array<double, 3> coords) const {
+int Grid::find_leaf(const std::array<Real, 3> coords) const {
     const std::array<int, 3> nblk = nb();
-    std::array<double, 3> q; // position in units of the root block width
+    std::array<Real, 3> q; // position in units of the root block width
     for (int d = 0; d < 3; ++d){
         q[d] = nblk[d] * (coords[d] - x_low_[d]) / (x_high_[d] - x_low_[d]);
         const bool inside = q[d] >= 0.0 && q[d] < nblk[d]; // half-open; false for NaN
@@ -150,8 +150,8 @@ int Grid::find_leaf(const std::array<double, 3> coords) const {
     return node.leaf;
 }
 
-std::array<double, 3> Grid::coords(const std::array<int, 3>& idx, const Leaf& meshblock, const IndexType& topology) const {
-    const std::array<double, 3> dx = this->dx(meshblock.amr_lvl);
+std::array<Real, 3> Grid::coords(const std::array<int, 3>& idx, const Leaf& meshblock, const IndexType& topology) const {
+    const std::array<Real, 3> dx = this->dx(meshblock.amr_lvl);
     return this->impl_coords(topology, meshblock.xmin, dx, idx);
 }
 
@@ -172,22 +172,22 @@ int Grid::mx_nest() const {
     return mx_nest_;
 }
 
-double Grid::cell_size(int d, int amr_level) const {
+Real Grid::cell_size(int d, int amr_level) const {
     assert(amr_level >= 0 && amr_level < mx_nest() && "amr_level out of bounds");
     return dx_root_[d] / (1 << amr_level);
 }
 
-std::array<double, 3> Grid::xmin() const {
+std::array<Real, 3> Grid::xmin() const {
     return x_low_;
 }
 
-std::array<double, 3> Grid::xmax() const {
+std::array<Real, 3> Grid::xmax() const {
     return x_high_;
 }
 
-std::array<double, 3> Grid::dx(int amr_level) const {
+std::array<Real, 3> Grid::dx(int amr_level) const {
     assert(amr_level >= 0 && amr_level < mx_nest() && "amr_level out of bounds");
-    std::array<double, 3> res;
+    std::array<Real, 3> res;
     for (int i = 0; i < 3; ++i){
         res[i] = dx_root_[i] / (1 << amr_level);
     }
@@ -198,8 +198,8 @@ std::array<int, 3> Grid::nb() const {
     return nb_; // same as root_block_idx_.shape()
 }
 
-std::array<double, 3> Grid::impl_coords(const IndexType& topology, const std::array<double, 3>& xmin, const std::array<double, 3>& dx, const std::array<int, 3>& idx) const {
-    std::array<double, 3> out;
+std::array<Real, 3> Grid::impl_coords(const IndexType& topology, const std::array<Real, 3>& xmin, const std::array<Real, 3>& dx, const std::array<int, 3>& idx) const {
+    std::array<Real, 3> out;
     for (int d = 0; d < 3; ++d){
         const int tp  = topology[d];
         assert((tp == 0 || tp == 1) && "Invalid IndexType");
@@ -221,7 +221,7 @@ size_t Grid::build_forest(const std::vector<int>& is_leaf){
 int Grid::build_subtree_impl(const std::vector<int>& is_leaf, size_t& next, int lvl, const std::array<int, 3>& idx){
     const size_t n = next++;
     if (is_leaf.at(n) != 0){
-        std::array<double, 3> xmin{};
+        std::array<Real, 3> xmin{};
         for (int d = 0; d < 3; ++d){
             xmin[d] = x_low_[d] + idx[d] * meshblock_[d] * this->cell_size(d, lvl);
         }
@@ -237,25 +237,25 @@ int Grid::build_subtree_impl(const std::vector<int>& is_leaf, size_t& next, int 
 
 // ============================ OctreeInterp ============================
 
-bool OctreeInterp::interp_all(double* out, const std::array<double, 3> coords) const {
+bool OctreeInterp::interp_all(Real* out, const std::array<Real, 3> coords) const {
     assert(allocated_ && "interp_all() before allocate_data()");
     const int leaf_idx = grid_->find_leaf(coords);
     if (leaf_idx == -1){
         return false;
     } else {
         const Leaf leaf = grid_->leaves()[leaf_idx]; // Cheap to copy
-        const std::array<double, 3> dxl = grid_->dx(leaf.amr_lvl);
+        const std::array<Real, 3> dxl = grid_->dx(leaf.amr_lvl);
         const std::array<int, 3> nx = grid_->meshblock();
 
         for (size_t g = 0; g < data_.size(); ++g){
             const TopologicalGroup& group = data_[g];
             // The stencil and the weights depend only on the topology, so the whole group shares them
             const IndexType index_type = group.topology();
-            std::array<double, 8> weight;
+            std::array<Real, 8> weight;
             std::array<std::array<int, 2>, 3> cell = fill_weight(weight, index_type, coords, nx, leaf.xmin, dxl);
-            FView5D<const double> values = group.values();
+            FView5D<const Real> values = group.values();
             const std::vector<size_t>& glob_idx = glob_idx_of_group_[g];
-            FView3D<const double> view3d(nullptr, values.shape(0), values.shape(1), values.shape(2));
+            FView3D<const Real> view3d(nullptr, values.shape(0), values.shape(1), values.shape(2));
             for (size_t q = 0; q < group.nvars(); ++q){
                 // TODO This might not be very cache-friendly.
                 // Maybe the group.values should be arranged differently
@@ -267,12 +267,12 @@ bool OctreeInterp::interp_all(double* out, const std::array<double, 3> coords) c
     }
 }
 
-std::array<std::array<int, 2>, 3> OctreeInterp::fill_weight(std::array<double, 8>& out, const IndexType& index_type, const std::array<double, 3>& coords, const std::array<int, 3>& nx, const std::array<double, 3>& xmin, const std::array<double, 3> dx) {
+std::array<std::array<int, 2>, 3> OctreeInterp::fill_weight(std::array<Real, 8>& out, const IndexType& index_type, const std::array<Real, 3>& coords, const std::array<int, 3>& nx, const std::array<Real, 3>& xmin, const std::array<Real, 3> dx) {
     std::array<std::array<int, 2>, 3> cell; // cell[d] = {lower, upper} index along d
-    std::array<double, 3> w; // weight of the upper index along d
+    std::array<Real, 3> w; // weight of the upper index along d
     for (int d = 0; d < 3; ++d){
         const int n = nx[d] + index_type[d]; // stored points along d
-        const double t = (coords[d] - xmin[d]) / dx[d] - 0.5 * (1 - index_type[d]); // in storage indices
+        const Real t = (coords[d] - xmin[d]) / dx[d] - 0.5 * (1 - index_type[d]); // in storage indices
         const int lower = static_cast<int>(std::floor(t));
         w[d] = t - lower;
         // Clamped into the block: exact along face-centred directions, where both block faces are stored.
@@ -308,7 +308,7 @@ const TopologicalGroup* OctreeInterp::find_group(IndexType topology) const {
     }
 }
 
-FView5D<double> OctreeInterp::values(IndexType topology) & {
+FView5D<Real> OctreeInterp::values(IndexType topology) & {
     if (!allocated_){
         throw std::logic_error("values() called before allocate_data()");
     }
@@ -316,7 +316,7 @@ FView5D<double> OctreeInterp::values(IndexType topology) & {
     return group->values();
 }
 
-FView4D<double> OctreeInterp::values(IndexType topology, int leaf) & {
+FView4D<Real> OctreeInterp::values(IndexType topology, int leaf) & {
     if (!allocated_){
         throw std::logic_error("values() called before allocate_data()");
     }
@@ -340,8 +340,8 @@ const std::vector<TopologicalGroup>& OctreeInterp::data() const {
     return data_;
 }
 
-double OctreeInterp::interp_single(FView3D<const double> values, const std::array<double, 8>& weight, const std::array<std::array<int, 2>, 3>& cell) {
-    double res = 0.0;
+Real OctreeInterp::interp_single(FView3D<const Real> values, const std::array<Real, 8>& weight, const std::array<std::array<int, 2>, 3>& cell) {
+    Real res = 0.0;
     for (int c = 0; c < 8; ++c){
         res += weight[c] * values(cell[0][c & 1], cell[1][(c >> 1) & 1], cell[2][c >> 2]);
     }
@@ -356,7 +356,7 @@ void OctreeInterp::allocate_data(){
     std::array<int, 3> mb = this->grid()->meshblock();
     for (TopologicalGroup& group : data_){
         group.allocate(mb, this->grid()->leaves().size());
-        group.values().fill(std::numeric_limits<double>::quiet_NaN());
+        group.values().fill(std::numeric_limits<Real>::quiet_NaN());
     }
     allocated_ = true;
 }

@@ -3,6 +3,7 @@
 #include "interp/BhacInterp.hpp"
 #include "interp/em_interp.hpp"
 #include <array>
+#include "real.hpp"
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -41,9 +42,9 @@ The run's parameters, as read_parameters() reads them from a TOML file:
     q_over_m = 1e6
     mhd = "ideal"                # or "resistive"
 
-    [particle]                   # initial conditions, in integration.coordinates
-    position = [5.0, 0.1, 0.0]   # x^i: (x, y, z) in cks, (r, theta, phi_ks) in sks, (s, vartheta, phi_ks) in mks
-    velocity = [0.0, 0.0, 0.0]   # u_i, the covariant spatial components of the 4-velocity
+    [particle]                   # initial conditions, whatever integration.coordinates is
+    position = [5.0, 0.1, 0.0]   # x^i in sks: (r, theta, phi_ks)
+    velocity = [0.0, 0.0, 0.0]   # u_i in cks: the covariant spatial components (u_x, u_y, u_z) of the 4-velocity
 */
 struct InParams{
 
@@ -54,34 +55,34 @@ struct InParams{
 
     // ----- [grid] -----
     std::array<int, 3> mesh{};
-    double smin = 0; // xprobmin1
-    double smax = 0; // xprobmax1
+    Real smin = 0; // xprobmin1
+    Real smax = 0; // xprobmax1
 
     // ----- [grid.mks] -----
-    double h = 0;
-    double r0 = 0;
+    Real h = 0;
+    Real r0 = 0;
 
     // ----- [integration] -----
     std::string kerr_coords;
     std::string method;
     bool fixed_step = false; // whether `method` takes fixed steps (Euler, RK4)
-    double rtol = 0;
-    double atol = 0;
-    double min_step = 0;
-    double max_step = 0;
-    double first_step = 0;
+    Real rtol = 0;
+    Real atol = 0;
+    Real min_step = 0;
+    Real max_step = 0;
+    Real first_step = 0;
     size_t step_count = 0;
-    double time = 0;
-    double r_min = 0;
-    double r_max = 0;
+    Real time = 0;
+    Real r_min = 0;
+    Real r_max = 0;
 
     // ----- [physics] -----
-    double q_over_m = 0;
+    Real q_over_m = 0;
     oct::MHD mhd = oct::MHD::Ideal;
 
     // ----- [particle] -----
-    std::array<double, 3> position{}; // x^i, in kerr_coords
-    std::array<double, 3> velocity{}; // u_i, covariant, in kerr_coords
+    std::array<Real, 3> position{}; // x^i in sks: (r, theta, phi_ks), whatever kerr_coords is
+    std::array<Real, 3> velocity{}; // u_i, covariant, in cks: (u_x, u_y, u_z), whatever kerr_coords is
 
 };
 

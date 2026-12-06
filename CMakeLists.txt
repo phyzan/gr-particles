@@ -22,6 +22,7 @@ set(GR_PARTICLES_SOURCES
     src/interp/em_interp.cpp
     src/interp/BhacInterp.cpp
     src/input/init.cpp
+    src/output/output.cpp
 )
 
 # With the flags odecraft compiles odecraft::crafted with. DEBUG is odecraft's option

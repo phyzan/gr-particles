@@ -22,7 +22,7 @@ class EMInterpolator {
 public:
     using metric_type = MetricType;
     using CoordSys = typename MetricType::CoordSys;
-    using LeviCivita = Tensor<double, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>>;
+    using LeviCivita = Tensor<Real, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>>;
 
     static const LeviCivita epsilon;
 
@@ -67,11 +67,11 @@ public:
     const MetricType& metric() const;
 
     /// @brief fields = [b, v] or [b, e]
-    void get_em(Vector<double, 3>& b_out, CoVector<double, 3>& e_out, std::array<double, 6> fields, double sqrt_gdet) const;
+    void get_em(Vector<Real, 3>& b_out, CoVector<Real, 3>& e_out, std::array<Real, 6> fields, Real sqrt_gdet) const;
 
-    bool interp_em(Vector<double, 3>& b_out, CoVector<double, 3>& e_out, const Coordinates<CoordSys, double>& coords) const;
+    bool interp_em(Vector<Real, 3>& b_out, CoVector<Real, 3>& e_out, const Coordinates<CoordSys, Real>& coords) const;
 
-    bool interp_bv(Vector<double, 3>& b_out, Vector<double, 3>& v_out, const Coordinates<CoordSys, double>& coords) const;
+    bool interp_bv(Vector<Real, 3>& b_out, Vector<Real, 3>& v_out, const Coordinates<CoordSys, Real>& coords) const;
 
 protected:
 
@@ -81,12 +81,12 @@ protected:
 private:
 
     template<size_t SECOND_FIELD_OFFSET>
-    bool interp_both(std::array<double, 6>& out, const Coordinates<CoordSys, double>& coords) const;
+    bool interp_both(std::array<Real, 6>& out, const Coordinates<CoordSys, Real>& x) const;
 };
 
 
-extern template class EMInterpolator<MHD::Ideal, adm::KerrMKS3D<double>>;
-extern template class EMInterpolator<MHD::Resistive, adm::KerrMKS3D<double>>;
+extern template class EMInterpolator<MHD::Ideal, adm::KerrMKS3D<Real>>;
+extern template class EMInterpolator<MHD::Resistive, adm::KerrMKS3D<Real>>;
 
 
 } // namespace oct

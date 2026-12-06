@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 #include "utils.hpp"
+#include "real.hpp"
 
 
 namespace oct{
@@ -32,7 +33,7 @@ using namespace grel;
 struct Leaf{
     int amr_lvl; // 0...max_lvl (e.g. 0...2 for mxnest = 3, where mxnext = 1 means no AMR)
     std::array<int, 3> block_idx; // 0-based, converted from BHAC's 1-based
-    std::array<double, 3> xmin; // lower corner, code-coordinates
+    std::array<Real, 3> xmin; // lower corner, code-coordinates
 };
 
 struct Node{
@@ -61,9 +62,9 @@ public:
     TopologicalGroup(IndexType topology);
 
     // Valid for the lifetime of the group. OctreeInterp allocates each group only once
-    FView5D<const double> values() const OCT_LIFETIMEBOUND;
+    FView5D<const Real> values() const OCT_LIFETIMEBOUND;
 
-    FView4D<const double> values(int leaf) const OCT_LIFETIMEBOUND;
+    FView4D<const Real> values(int leaf) const OCT_LIFETIMEBOUND;
 
     const std::vector<std::string>& names() const;
 
@@ -76,9 +77,9 @@ public:
     // ----------- MODIFIERS -----------
 
     // Valid for the lifetime of the group. OctreeInterp allocates each group only once
-    FView5D<double> values() OCT_LIFETIMEBOUND;
+    FView5D<Real> values() OCT_LIFETIMEBOUND;
 
-    FView4D<double> values(int leaf) OCT_LIFETIMEBOUND;
+    FView4D<Real> values(int leaf) OCT_LIFETIMEBOUND;
 
     void add_name(std::string name);
 
@@ -88,7 +89,7 @@ private:
     IndexType topology_; // ID of the TopologicalGroup
     detail::StringMap var_map_; // local_map[name] = local_idx in `values`
     std::vector<std::string> names_; // names[local_idx] = str, the reverse map
-    FArray5D<double> values_{}; // values(i, j, k, var, leaf) = double
+    FArray5D<Real> values_{}; // values(i, j, k, var, leaf) = Real
 };
 
 
@@ -117,17 +118,17 @@ public:
     Grid(
         std::array<int, 3> mesh, // base resolution of the entire grid
         std::array<int, 3> meshblock, // cells per block,
-        std::array<double, 3> x_low,
-        std::array<double, 3> x_high,
+        std::array<Real, 3> x_low,
+        std::array<Real, 3> x_high,
         const std::vector<int>& is_leaf,
         size_t node_count,
         size_t leaf_count,
         int max_nest
     );
 
-    int find_leaf(std::array<double, 3> coords) const;
+    int find_leaf(std::array<Real, 3> coords) const;
 
-    std::array<double, 3> coords(const std::array<int, 3>& idx, const Leaf& meshblock, const IndexType& topology) const;
+    std::array<Real, 3> coords(const std::array<int, 3>& idx, const Leaf& meshblock, const IndexType& topology) const;
 
     /// @brief f(i, j, k, {coords}, {dx}) over every point of `topology` in the block (meshblock + topology per direction)
     template<typename F>
@@ -146,19 +147,19 @@ public:
 
     int mx_nest() const; // >= 1
 
-    double cell_size(int d, int amr_level) const;
+    Real cell_size(int d, int amr_level) const;
 
-    std::array<double, 3> xmin() const;
+    std::array<Real, 3> xmin() const;
 
-    std::array<double, 3> xmax() const;
+    std::array<Real, 3> xmax() const;
 
-    std::array<double, 3> dx(int amr_level) const;
+    std::array<Real, 3> dx(int amr_level) const;
 
     std::array<int, 3> nb() const;
 
 private:
 
-    std::array<double, 3> impl_coords(const IndexType& topology, const std::array<double, 3>& xmin, const std::array<double, 3>& dx, const std::array<int, 3>& idx) const;
+    std::array<Real, 3> impl_coords(const IndexType& topology, const std::array<Real, 3>& xmin, const std::array<Real, 3>& dx, const std::array<int, 3>& idx) const;
 
     /*
     Assumes the root blocks are arranged in Fortran order (SFC_ON_BASE undefined)
@@ -173,14 +174,14 @@ private:
     // ---------- Domain ---------
     std::array<int, 3> mesh_{}; // e.g. 96 48 48
     std::array<int, 3> meshblock_{}; // e.g. 16 8 8
-    std::array<double, 3> x_low_{};
-    std::array<double, 3> x_high_{};
+    std::array<Real, 3> x_low_{};
+    std::array<Real, 3> x_high_{};
     // ---------------------------
 
     // ------- Quantities derived from the ones above -------
     // ----- root_block_idx_'s shape is derived, not its elements ----
 
-    std::array<double, 3> dx_root_{}; // cell size in the base resolution.
+    std::array<Real, 3> dx_root_{}; // cell size in the base resolution.
 
     // octree layout
     std::array<int, 3> nb_{}; // shape of root_block_idx
@@ -206,9 +207,9 @@ public:
 
     // Interpolates every field at `coords` (trilinear, in code coordinates) into `worker`, ordered by global
     // field index, then calls func(worker.data()). Returns false, without calling func, if coords is outside the grid.
-    bool interp_all(double* out, std::array<double, 3> coords) const;
+    bool interp_all(Real* out, std::array<Real, 3> coords) const;
 
-    static std::array<std::array<int, 2>, 3> fill_weight(std::array<double, 8>& out, const IndexType& index_type, const std::array<double, 3>& coords, const std::array<int, 3>& nx, const std::array<double, 3>& xmin, std::array<double, 3> dx);
+    static std::array<std::array<int, 2>, 3> fill_weight(std::array<Real, 8>& out, const IndexType& index_type, const std::array<Real, 3>& coords, const std::array<int, 3>& nx, const std::array<Real, 3>& xmin, std::array<Real, 3> dx);
 
     const std::shared_ptr<Grid>& grid() const;
 
@@ -224,12 +225,12 @@ public:
     // view(i, j, k, var, leaf), `i` changes fastest.
     // Only available after allocate_data(), and valid for the lifetime of this object: the layout
     // is frozen by then, so nothing else reallocates the data. Not available on temporaries.
-    FView5D<double> values(IndexType topology) & OCT_LIFETIMEBOUND;
+    FView5D<Real> values(IndexType topology) & OCT_LIFETIMEBOUND;
 
-    FView4D<double> values(IndexType topology, int leaf) & OCT_LIFETIMEBOUND;
+    FView4D<Real> values(IndexType topology, int leaf) & OCT_LIFETIMEBOUND;
 
-    FView5D<double> values(IndexType topology) && = delete; // The view would dangle at the end of the expression
-    FView4D<double> values(IndexType topology, int leaf) && = delete;
+    FView5D<Real> values(IndexType topology) && = delete; // The view would dangle at the end of the expression
+    FView4D<Real> values(IndexType topology, int leaf) && = delete;
 
     bool allocated() const;
 
@@ -246,7 +247,7 @@ public:
     // or allocate_data() was already called
     void add_field(std::string name, IndexType topology);
 
-    static double interp_single(FView3D<const double> values, const std::array<double, 8>& weight, const std::array<std::array<int, 2>, 3>& cell);
+    static Real interp_single(FView3D<const Real> values, const std::array<Real, 8>& weight, const std::array<std::array<int, 2>, 3>& cell);
     
 protected:
 
@@ -274,10 +275,10 @@ private:
 
 template<typename F>
 void Grid::for_ijk_coords(F&& f, const Leaf& meshblock, const IndexType topology) const {
-    const std::array<double, 3> dx = this->dx(meshblock.amr_lvl);
+    const std::array<Real, 3> dx = this->dx(meshblock.amr_lvl);
     const IndexType lims = this->npoints(topology);
     ndspan::for_each<Fastest::Left>([&](const int i, const int j, const int k){
-        const std::array<double, 3> coords = this->impl_coords(topology, meshblock.xmin, dx, {i, j, k});
+        const std::array<Real, 3> coords = this->impl_coords(topology, meshblock.xmin, dx, {i, j, k});
         f(i, j, k, coords, dx);
     }, lims[0], lims[1], lims[2]);
 }

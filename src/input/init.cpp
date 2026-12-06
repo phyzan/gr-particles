@@ -17,7 +17,7 @@ using tome::ParameterInput;
 
 namespace {
 
-std::string str(const double x){
+std::string str(const Real x){
     std::ostringstream out;
     out << x;
     return out.str();
@@ -30,16 +30,16 @@ void require(const bool ok, const std::string& source, const std::string& messag
     }
 }
 
-bool positive(const double x){
+bool positive(const Real x){
     return std::isfinite(x) && x > 0;
 }
 
-bool non_negative(const double x){
+bool non_negative(const Real x){
     return std::isfinite(x) && x >= 0;
 }
 
 // A 3-vector parameter, `name` naming it in the error message
-std::array<double, 3> vector3(const std::vector<double>& v, const std::string& source, const std::string& name){
+std::array<Real, 3> vector3(const std::vector<Real>& v, const std::string& source, const std::string& name){
     require(v.size() == 3, source, name + " must have 3 entries, got " + std::to_string(v.size()));
     return {v[0], v[1], v[2]};
 }
@@ -61,14 +61,14 @@ oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath)
     for (size_t d = 0; d < 3; ++d){
         p.mesh[d] = mesh[d];
     }
-    p.smin = pin.get<double>({"grid", "xprobmin1"});
-    p.smax = pin.get<double>({"grid", "xprobmax1"});
+    p.smin = pin.get<Real>({"grid", "xprobmin1"});
+    p.smax = pin.get<Real>({"grid", "xprobmax1"});
 
     oct::bhac::DatFileReader reader(p.datfile, p.wnames, p.mesh, p.smin, p.smax);
 
     // ------- [grid.mks] ------
-    p.h = pin.get<double>({"grid", "mks", "h"});
-    p.r0 = pin.get<double>({"grid", "mks", "r0"});
+    p.h = pin.get<Real>({"grid", "mks", "h"});
+    p.r0 = pin.get<Real>({"grid", "mks", "r0"});
 
     // ----- [integration] -----
     p.kerr_coords = pin.get<std::string>({"integration", "coordinates"});
@@ -95,33 +95,33 @@ oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath)
         }
         require(given.empty(), source, given + " cannot be given for the fixed-step method " + p.method);
 
-        p.first_step = pin.get<double>({"integration", "first_step"}); // the step of the method
+        p.first_step = pin.get<Real>({"integration", "first_step"}); // the step of the method
     }else{
-        p.rtol = pin.get<double>({"integration", "rtol"});
-        p.atol = pin.get<double>({"integration", "atol"});
-        p.min_step = pin.get_or_add<double>({"integration", "min_step"}, 0.0);
-        p.max_step = pin.get_or_add<double>({"integration", "max_step"}, 0.0);
-        p.first_step = pin.get_or_add<double>({"integration", "first_step"}, 0.0);
+        p.rtol = pin.get<Real>({"integration", "rtol"});
+        p.atol = pin.get<Real>({"integration", "atol"});
+        p.min_step = pin.get_or_add<Real>({"integration", "min_step"}, 0.0);
+        p.max_step = pin.get_or_add<Real>({"integration", "max_step"}, 0.0);
+        p.first_step = pin.get_or_add<Real>({"integration", "first_step"}, 0.0);
     }
 
     p.step_count = pin.get<size_t>({"integration", "step_count"}); // a negative value cannot be read as size_t
-    p.time = pin.get<double>({"integration", "time"});
-    p.r_min = pin.get_or_add<double>({"integration", "r_min"}, geom::adm::event_horizon(reader.spin()));
+    p.time = pin.get<Real>({"integration", "time"});
+    p.r_min = pin.get_or_add<Real>({"integration", "r_min"}, geom::adm::event_horizon(reader.spin()));
 
-    const double smax = reader.grid()->xmax()[0];
-    const double rmax = p.r0 + exp(smax);
-    p.r_max = pin.get_or_add<double>({"integration", "r_max"}, rmax);
+    const Real smax = reader.grid()->xmax()[0];
+    const Real rmax = p.r0 + exp(smax);
+    p.r_max = pin.get_or_add<Real>({"integration", "r_max"}, rmax);
 
 
     // ----- [physics] -----
-    p.q_over_m = pin.get<double>({"physics", "q_over_m"});
+    p.q_over_m = pin.get<Real>({"physics", "q_over_m"});
     const std::string mhd = pin.get<std::string>({"physics", "mhd"});
     require(mhd == "ideal" || mhd == "resistive", source, "physics.mhd must be ideal or resistive, got '" + mhd + "'");
     p.mhd = (mhd == "ideal") ? oct::MHD::Ideal : oct::MHD::Resistive;
 
     // ----- [particle] -----
-    p.position = vector3(pin.get<std::vector<double>>({"particle", "position"}), source, "particle.position");
-    p.velocity = vector3(pin.get<std::vector<double>>({"particle", "velocity"}), source, "particle.velocity");
+    p.position = vector3(pin.get<std::vector<Real>>({"particle", "position"}), source, "particle.position");
+    p.velocity = vector3(pin.get<std::vector<Real>>({"particle", "velocity"}), source, "particle.velocity");
 
     // ============ Validation ============
 
@@ -167,16 +167,17 @@ oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath)
         require(std::isfinite(x[d]), source, "particle.position must be finite, got " + str(x[d]) + " at index " + std::to_string(d));
         require(std::isfinite(p.velocity[d]), source, "particle.velocity must be finite, got " + str(p.velocity[d]) + " at index " + std::to_string(d));
     }
-    if (p.kerr_coords == "sks"){
-        // (r, theta, phi_ks): r = 0 is the singularity, and the poles are coordinate singularities (g_phiphi = 0)
-        require(x[0] > 0, source, "particle.position: r must be positive in sks, got " + str(x[0]));
-        require(x[1] > 0 && x[1] < std::numbers::pi, source, "particle.position: theta must be in (0, pi) in sks, got " + str(x[1]));
+    // position is (r, theta, phi_ks) in sks, whatever integration.coordinates is. r > r0 is needed for the
+    // MKS grid, r = r0 + exp(s), and r0 >= 0 also excludes the singularity at r = 0
+    require(x[0] > p.r0, source, "particle.position: r (sks) must be greater than grid.mks.r0 = " + str(p.r0) + ", got " + str(x[0]));
+    if (p.kerr_coords == "cks"){
+        require(x[1] >= 0 && x[1] <= std::numbers::pi, source, "particle.position: theta (sks) must be in [0, pi], got " + str(x[1]));
+    } else {
+        // The poles are coordinate singularities of sks and mks (g_phiphi = 0), but not of cks
+        require(x[1] > 0 && x[1] < std::numbers::pi, source,
+                "particle.position: theta (sks) must be in (0, pi) when integrating in " + p.kerr_coords + ", got " + str(x[1]));
     }
-    else if (p.kerr_coords == "mks"){
-        // (s, vartheta, phi_ks), with r = r0 + exp(s) > r0 for any s, and vartheta = 0, pi on the poles
-        require(x[1] > 0 && x[1] < std::numbers::pi, source, "particle.position: vartheta must be in (0, pi) in mks, got " + str(x[1]));
-    }
-    // cks (x, y, z): the ring singularity depends on the spin. Any covariant velocity u_i is valid, as
+    // velocity is u_i (cks), whatever integration.coordinates is. Any covariant velocity u_i is valid, as
     // the Lorentz factor sqrt(1 + gamma^ij u_i u_j) >= 1 for any real u_i
 
     require(p.r_min > 0, source, "integration.r_min must be positive");
