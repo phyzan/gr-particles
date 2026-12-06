@@ -28,9 +28,9 @@ auto from_rhs(Callable&& f, const EmInterp& interp, const double q_over_m, const
     if constexpr (std::is_same_v<KerrCoordSys, MKS3D>) {
         return f(lorentz_force_from_grid<Physics>(interp, q_over_m));
     } else if constexpr (std::is_same_v<KerrCoordSys, SKS3D>) {
-        return f(lorentz_force_from_grid<Physics>(interp, adm::KerrSKS3D<double>{.alpha=alpha}, q_over_m, alpha, h, r0));
+        return f(lorentz_force_from_grid<Physics>(interp, adm::KerrSKS3D<double>{{}, alpha}, q_over_m, alpha, h, r0)); // NOLINT(readability-trailing-comma): false positive on the base-class {}
     } else if constexpr (std::is_same_v<KerrCoordSys, CKS3D>){
-        return f(lorentz_force_from_grid<Physics>(interp, adm::KerrCKS3D<double>{.alpha=alpha}, q_over_m, alpha, h, r0));
+        return f(lorentz_force_from_grid<Physics>(interp, adm::KerrCKS3D<double>{{}, alpha}, q_over_m, alpha, h, r0)); // NOLINT(readability-trailing-comma): false positive on the base-class {}
     } else {
         static_assert(sizeof(KerrCoordSys) == 0, "Kerr coordinate system not registered");
     }
