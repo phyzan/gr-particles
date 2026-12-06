@@ -148,6 +148,10 @@ public:
 
     double cell_size(int d, int amr_level) const;
 
+    std::array<double, 3> xmin() const;
+
+    std::array<double, 3> xmax() const;
+
     std::array<double, 3> dx(int amr_level) const;
 
     std::array<int, 3> nb() const;

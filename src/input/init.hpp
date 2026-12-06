@@ -1,5 +1,6 @@
 #pragma once
 
+#include "interp/BhacInterp.hpp"
 #include "interp/em_interp.hpp"
 #include <array>
 #include <cstddef>
@@ -33,6 +34,8 @@ The run's parameters, as read_parameters() reads them from a TOML file:
     first_step = 0.0             # adaptive: optional (0: automatic). Fixed-step (Euler, RK4): the step, required
     step_count = 1000            # samples stored, at t = 0, ..., time (evenly spaced, both ends included), >= 2
     time = 1.0
+    r_min = 2
+    r_max = 300
 
     [physics]
     q_over_m = 1e6
@@ -69,6 +72,8 @@ struct InParams{
     double first_step = 0;
     size_t step_count = 0;
     double time = 0;
+    double r_min = 0;
+    double r_max = 0;
 
     // ----- [physics] -----
     double q_over_m = 0;
@@ -83,4 +88,4 @@ struct InParams{
 /// @brief Reads and validates the parameters in the TOML file `filepath`.
 /// @throws std::invalid_argument for an invalid value, rtol, atol, min_step or max_step given to a
 /// fixed-step method, or an unknown method. std::runtime_error for a missing or unknown parameter.
-InParams read_parameters(std::string_view filepath);
+oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath);

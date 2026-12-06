@@ -1,0 +1,34 @@
+[io]
+datfile = 'data0607.dat'
+output = 'here.csv'
+wnames = 'd s1 s2 s3 tau b1 b2 b3 Ds dtr1 lfac xi'
+
+[grid]
+mesh = [96, 48, 48]          # domain_nx1, domain_nx2, domain_nx3
+xprobmin1 = 0.19325
+xprobmax1 = 6.214608
+
+[grid.mks]
+h = 0.35
+r0 = 0.0
+
+[integration]
+coordinates = "cks"          # mks, sks or cks
+method = "RK45"
+rtol = 1e-12                 # adaptive methods only, required
+atol = 1e-12                 # adaptive methods only, required
+min_step = 0.0               # adaptive methods only, optional (0: no minimum)
+max_step = 0.0               # adaptive methods only, optional (0: no maximum)
+first_step = 0.0
+step_count = 100000
+time = 10000.0
+# r_min = 1 # Default: 1 + sqrt(1 - spin^2), the event horizon radius
+r_max = 200 # Default: The radius at the outer grid edge 
+
+[physics]
+q_over_m = 1
+mhd = "ideal"                # or "resistive"
+
+[particle]                   # initial conditions, in integration.coordinates
+position = [2.13, 0.2, 0.3]   # x^i: (x, y, z) in cks, (r, theta, phi_ks) in sks, (s, vartheta, phi_ks) in mks
+velocity = [4, 5, 5]   # u_i, the covariant spatial components of the 

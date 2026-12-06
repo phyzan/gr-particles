@@ -122,6 +122,8 @@ public:
     /// @brief The spin alpha, in units of M = 1
     double spin() const;
 
+    double r_bh() const;
+
     double mks_h() const;
 
     double mks_r0() const;
@@ -174,6 +176,7 @@ private:
     double time_; // simulation time of the snapshot
     double mks_h_;  // BHAC's coordpar(h_)
     double mks_r0_; // BHAC's coordpar(R0_)
+    double rh_; // the black hole radius, 1 + sqrt(1 - a*a)
 };
 
 

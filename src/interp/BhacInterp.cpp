@@ -1,4 +1,5 @@
 #include "interp/BhacInterp.hpp"
+#include "diffeo/spacetimes/KerrBlackHole.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -230,7 +231,7 @@ BhacGridLoader<Physics>::BhacGridLoader(const DatFileReader& reader, const doubl
         .alpha=reader.spin(),
         .h=mks_h,
         .r0=mks_r0,}),
-    mks_h_(mks_h), mks_r0_(mks_r0) {
+    mks_h_(mks_h), mks_r0_(mks_r0), rh_(adm::event_horizon(reader.spin())) {
 
     if (!(std::abs(mks_h) < 1)){
         throw std::domain_error("The MKS parameter h must satisfy |h| < 1");
@@ -301,6 +302,11 @@ double BhacGridLoader<Physics>::time() const {
 template<MHD Physics>
 double BhacGridLoader<Physics>::spin() const {
     return this->metric().alpha;
+}
+
+template<MHD Physics>
+double BhacGridLoader<Physics>::r_bh() const {
+    return rh_;
 }
 
 template<MHD Physics>

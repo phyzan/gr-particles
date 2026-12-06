@@ -1,4 +1,6 @@
 #include "input/init.hpp"
+#include "diffeo/spacetimes/KerrBlackHole.hpp"
+#include "interp/BhacInterp.hpp"
 #include "interp/em_interp.hpp"
 
 #include <cmath>
@@ -45,11 +47,9 @@ std::array<double, 3> vector3(const std::vector<double>& v, const std::string& s
 } // namespace
 
 
-InParams read_parameters(std::string_view filepath){
+oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath){
     const std::string source(filepath);
     ParameterInput pin{std::filesystem::path(filepath)};
-    InParams p;
-    
     // ------- [io] -------
     p.datfile = pin.get<std::string>({"io", "datfile"});
     p.output = pin.get<std::string>({"io", "output"});
@@ -63,6 +63,8 @@ InParams read_parameters(std::string_view filepath){
     }
     p.smin = pin.get<double>({"grid", "xprobmin1"});
     p.smax = pin.get<double>({"grid", "xprobmax1"});
+
+    oct::bhac::DatFileReader reader(p.datfile, p.wnames, p.mesh, p.smin, p.smax);
 
     // ------- [grid.mks] ------
     p.h = pin.get<double>({"grid", "mks", "h"});
@@ -104,6 +106,12 @@ InParams read_parameters(std::string_view filepath){
 
     p.step_count = pin.get<size_t>({"integration", "step_count"}); // a negative value cannot be read as size_t
     p.time = pin.get<double>({"integration", "time"});
+    p.r_min = pin.get_or_add<double>({"integration", "r_min"}, geom::adm::event_horizon(reader.spin()));
+
+    const double smax = reader.grid()->xmax()[0];
+    const double rmax = p.r0 + exp(smax);
+    p.r_max = pin.get_or_add<double>({"integration", "r_max"}, rmax);
+
 
     // ----- [physics] -----
     p.q_over_m = pin.get<double>({"physics", "q_over_m"});
@@ -171,7 +179,10 @@ InParams read_parameters(std::string_view filepath){
     // cks (x, y, z): the ring singularity depends on the spin. Any covariant velocity u_i is valid, as
     // the Lorentz factor sqrt(1 + gamma^ij u_i u_j) >= 1 for any real u_i
 
+    require(p.r_min > 0, source, "integration.r_min must be positive");
+    require(p.r_max > p.r_min, source, "integration.r_max must be greater than integration.r_min");
+
     pin.check_unused();
 
-    return p;
+    return reader;
 }

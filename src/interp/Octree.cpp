@@ -1,6 +1,7 @@
 #include "interp/Octree.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -174,6 +175,14 @@ int Grid::mx_nest() const {
 double Grid::cell_size(int d, int amr_level) const {
     assert(amr_level >= 0 && amr_level < mx_nest() && "amr_level out of bounds");
     return dx_root_[d] / (1 << amr_level);
+}
+
+std::array<double, 3> Grid::xmin() const {
+    return x_low_;
+}
+
+std::array<double, 3> Grid::xmax() const {
+    return x_high_;
 }
 
 std::array<double, 3> Grid::dx(int amr_level) const {

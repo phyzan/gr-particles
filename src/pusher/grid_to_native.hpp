@@ -5,6 +5,10 @@
 #include <type_traits>
 #include <utility>
 
+#include "diffeo/coordinates/KerrCoords.hpp"
+#include "diffeo/coordinates/coordinates.hpp"
+#include "diffeo/coordinates/transformations.hpp"
+#include "diffeo/spacetimes/KerrBlackHole.hpp"
 #include "interp/em_interp.hpp"
 #include "odesys.hpp"
 
