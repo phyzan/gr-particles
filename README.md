@@ -31,7 +31,7 @@
 
 - **Snapshots:** reads `.dat` files of [BHAC](https://bhac.science) (ideal or resistive MHD) on their octree AMR grid.
 - **Interpolation:** trilinear, directly on the simulation grid, with no regridding.
-- **Coordinates:** orbits are integrated in Cartesian Kerr-Schild (CKS) coordinates, which are regular on the polar axis, while the fields stay on the modified Kerr-Schild (MKS) grid of the simulation. At every evaluation of the right-hand side, the particle position is mapped to MKS, the fields are interpolated there, and the Jacobian of the same map brings them back to CKS:
+- **Coordinates:** orbits are integrated in a user-selected Kerr coordinate system (the safest being Cartesian Kerr-Schild (CKS) coordinates, which are regular on the polar axis), while the fields stay on the modified Kerr-Schild (MKS) grid of the simulation. At every evaluation of the right-hand side, the particle position is mapped to MKS, the fields are interpolated there, and the Jacobian of the same map brings them back to the user-selected coordinate system:
 
 ```mermaid
 flowchart LR

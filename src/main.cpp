@@ -226,3 +226,16 @@ int main(int argc, char** argv){
         return template_main<Physics, KerrCoordSys>(file_out, *reader, params);
     }, coord_t, mhd);
 }
+
+
+/*
+TODO
+
+change the input.toml:
+Instead of taking a single particle,
+take two seed numbers: one for particles and one for magnetic lines
+integrate multiple lines with the magnetic seed
+integrate multiple particles with the particle seed
+
+for the output file, use a mutex for parallel integration and thread-safe writing.
+*/
