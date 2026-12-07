@@ -10,6 +10,7 @@
 #include <interp/BhacInterp.hpp>
 #include <odecraft/odecraft.hpp>
 #include <stdexcept>
+#include <variant>
 #include <output/output.hpp>
 
 
