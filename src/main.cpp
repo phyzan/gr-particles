@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <diffeo/diffeo.hpp>
+#include "diffeo/coordinates/transformations.hpp"
 #include "input/init.hpp"
 #include "interp/em_interp.hpp"
 #include <fstream>
@@ -121,12 +122,15 @@ Pusher<KerrCoordSys> get_pusher(const oct::bhac::BhacInterp<Physics>& bhac_inter
 }
 
 template<typename KerrCoordSys>
-std::ostream& integrate(std::ostream& out, Pusher<KerrCoordSys>& pusher, const InParams& params){
+std::ostream& integrate(std::ostream& out, Pusher<KerrCoordSys>& pusher, const InParams& params, const Real alpha){
     // x(t_k) at t_k = time*k/(step_count - 1), k = 0, ..., step_count - 1: the initial and the final
     // position included. Stops at the first failed step, keeping only the samples computed until then.
-    std::vector<Coordinates<KerrCoordSys, Real>> x_traj;
-    x_traj.reserve(params.step_count);
-    x_traj.push_back(pusher->get_ics_vector().x);
+    std::vector<Coordinates<CKS3D, Real>> orbit_cks; // storing in cks
+    orbit_cks.reserve(params.step_count);
+
+    Coordinates<CKS3D, Real> x_cks;
+    get_coords(x_cks, pusher->get_ics_vector().x, alpha, params.h, params.r0);
+    orbit_cks.push_back(x_cks);
 
     double wall_clock_time_ms;
 
@@ -142,7 +146,9 @@ std::ostream& integrate(std::ostream& out, Pusher<KerrCoordSys>& pusher, const I
                 if (success){
                     State<Real, KerrCoordSys> q;
                     pusher->get_current_vector(q); // the state at t_k, interpolated if the solver stepped past it
-                    x_traj.push_back(q.x);
+
+                    get_coords(x_cks, q.x, alpha, params.h, params.r0);
+                    orbit_cks.push_back(x_cks);
                 } else {
                     break;
                 }
@@ -150,7 +156,7 @@ std::ostream& integrate(std::ostream& out, Pusher<KerrCoordSys>& pusher, const I
         });
     }, "Integrating trajectory", "Integration completed!", std::cout);
 
-    write_trajectory(out, x_traj);
+    write_trajectory(out, orbit_cks);
 
     std::cout << "Integration wall clock time: " << wall_clock_time_ms << " ms." << "\nIntegration state:\n";
     pusher->show_state(std::cout) << "\n";
@@ -170,7 +176,7 @@ int template_main(std::ostream& out, const oct::bhac::DatFileReader& reader, con
     // ------ Integrate trajectory ------
 
     Pusher<KerrCoordSys> pusher = get_pusher<Physics, KerrCoordSys>(*bhac_interp, params, reader.spin());
-    integrate<KerrCoordSys>(out, pusher, params);
+    integrate<KerrCoordSys>(out, pusher, params, reader.spin());
 
     return 0;
 }
