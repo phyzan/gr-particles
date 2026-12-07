@@ -111,11 +111,11 @@ with Γ = lfac, and the lapse and β^i at the point where the metric is evaluate
 The member functions are defined in BhacInterp.cpp, and explicitly instantiated there for both MHD values.
 */
 template<MHD Physics>
-class BhacGridLoader : public EMInterpolator<Physics, adm::KerrMKS3D<Real>>{
+class BhacInterp : public EMInterpolator<Physics, adm::KerrMKS3D<Real>>{
 public:
     using Base = EMInterpolator<Physics, adm::KerrMKS3D<Real>>;
 
-    BhacGridLoader(const DatFileReader& reader, Real mks_h, Real mks_r0, bool em_fields_only);
+    BhacInterp(const DatFileReader& reader, Real mks_h, Real mks_r0, bool em_fields_only);
 
     Real time() const;
 
@@ -180,8 +180,8 @@ private:
 };
 
 
-extern template class BhacGridLoader<MHD::Ideal>;
-extern template class BhacGridLoader<MHD::Resistive>;
+extern template class BhacInterp<MHD::Ideal>;
+extern template class BhacInterp<MHD::Resistive>;
 
 
 // ============ Template definitions (they take arbitrary callables, so they stay in the header) ============

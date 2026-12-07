@@ -1,20 +1,10 @@
 #include "output.hpp"
+#include "diffeo/coordinates/coordinates.hpp"
 
 
 std::ostream& write_header(std::ostream& os, const InParams& params, const oct::bhac::DatFileReader& reader){
     os << "#Header\n";
     os << "spin = " << reader.spin() << "\n";
-    return os;
-}
-
-std::ostream& write_trajectory(std::ostream& os, const std::vector<std::array<Real, 3>>& x){
-    os << "\n";
-    for (size_t d = 0; d < 3; ++d){
-        for (const auto & xi : x){
-            os << xi[d] << " ";
-        }
-        os << "\n";
-    }
     return os;
 }
 

@@ -1,10 +1,7 @@
 #pragma once
 
-#include <array>
 #include <diffeo/diffeo.hpp>
-#include "real.hpp"
-
-using State = std::array<Real, 6>;
+#include <pusher/contract.hpp>
 
 using namespace geom;
 
@@ -15,20 +12,20 @@ Specific instantiations can be compiled once in a .cpp, with extern template dec
 template<typename ADM, typename Callable>
 struct GRLorentz{
 
+    using CoordSys = typename ADM::CoordSys;
+    using Coords = Coordinates<CoordSys, Real>;
+
     inline static const Tensor<Real, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>> epsilon = [](){
         Tensor<Real, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>> out;
         linalg::fill_levi_civita<3, 3>(out);
         return out;
     }();
 
-    using CoordSys = typename ADM::CoordSys;
-    using Coords = Coordinates<CoordSys, Real>;
-
     Callable em; // em(e_i_out, b^i_out, x^i_in, sqrt(g))
     ADM metric;
     Real q_over_m = 0;
 
-    void Rhs(State& out, const Real& t, const State& q) const;
+    void Rhs(State<Real, CoordSys>& out, const Real& t, const State<Real, CoordSys>& q) const;
 
 };
 
@@ -42,20 +39,16 @@ GRLorentz<ADM, Callable> get_lorentz_force_odesys(Callable em_getter, ADM metric
 // ================================ Definitions ================================
 
 template<typename ADM, typename Callable>
-void GRLorentz<ADM, Callable>::Rhs(State& out, const Real& /*t*/, const State& q) const {
+void GRLorentz<ADM, Callable>::Rhs(State<Real, CoordSys>& out, const Real& /*t*/, const State<Real, CoordSys>& q) const {
 
     constexpr Idx<0> I; constexpr Idx<1> J; constexpr Idx<2> K;
 
-    // copy into x^i, u_i
-    const Coords x = {q[0], q[1], q[2]};
-    const CoVector<Real, 3> co_u_particle = {q[3], q[4], q[5]};
-
     // metric quantities
     adm::ADMGeometry<Real, CoordSys> geo;
-    metric.fill_geometry(geo, x, co_u_particle);
+    metric.fill_geometry(geo, out.x, out.co_u);
     const Vector<Real, 3>& u_particle = geo.u;
     const Real lapse = geo.lapse;
-    const Real lfac = sqrt(1 + u_particle(I)*co_u_particle(I));
+    const Real lfac = sqrt(1 + u_particle(I)*out.co_u(I));
 
     /*
     ======= Hamiltonian: H_no_EM = lapse*lfac - shift*u =======
@@ -68,19 +61,14 @@ void GRLorentz<ADM, Callable>::Rhs(State& out, const Real& /*t*/, const State& q
     // --------- du_i/dt = -dH/dx^i ---------
     CoVector<Real, 3> co_e;
     Vector<Real, 3> b;
-    this->em(co_e, b, x, geo.sqrt_gdet);
+    this->em(co_e, b, out.x, geo.sqrt_gdet);
 
     // geo.ddx_gcov_contracted(i) = u^j u^k d_i g_jk
     CoVector<Real, 3> co_udot;
     co_udot(I) =
-        -lfac * geo.ddx_lapse(I) + co_u_particle(J)*geo.ddx_shift(I, J) + (lapse/(2*lfac)) * geo.ddx_gcov_contracted(I)
+        -lfac * geo.ddx_lapse(I) + out.co_u(J)*geo.ddx_shift(I, J) + (lapse/(2*lfac)) * geo.ddx_gcov_contracted(I)
         + q_over_m*lapse*(co_e(I) + (geo.sqrt_gdet/lfac) * epsilon(I, J, K) * u_particle(J) * b(K)); // em term
 
-    // Fill the output state
-    for (size_t d = 0; d < 3; ++d){
-        out[d] = xdot(d);
-        out[d + 3] = co_udot(d);
-    }
 }
 
 

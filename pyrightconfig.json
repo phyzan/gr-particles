@@ -1,0 +1,6 @@
+{
+  "include": ["python"],
+  "typeCheckingMode": "strict",
+  "reportMissingTypeStubs": "none",
+  "reportUnknownMemberType": "none"
+}

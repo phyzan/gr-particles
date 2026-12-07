@@ -221,10 +221,10 @@ bool DatFileReader::has_correct_shape(const FView3D<Real>& view) const {
 }
 
 
-// ============================ BhacGridLoader ============================
+// ============================ BhacInterp ============================
 
 template<MHD Physics>
-BhacGridLoader<Physics>::BhacGridLoader(const DatFileReader& reader, const Real mks_h, const Real mks_r0, const bool em_fields_only)
+BhacInterp<Physics>::BhacInterp(const DatFileReader& reader, const Real mks_h, const Real mks_r0, const bool em_fields_only)
     : Base(
     reader.grid(),
     geom::adm::KerrMKS3D<Real>{
@@ -294,37 +294,37 @@ BhacGridLoader<Physics>::BhacGridLoader(const DatFileReader& reader, const Real 
 }
 
 template<MHD Physics>
-Real BhacGridLoader<Physics>::time() const {
+Real BhacInterp<Physics>::time() const {
     return time_;
 }
 
 template<MHD Physics>
-Real BhacGridLoader<Physics>::spin() const {
+Real BhacInterp<Physics>::spin() const {
     return this->metric().alpha;
 }
 
 template<MHD Physics>
-Real BhacGridLoader<Physics>::r_bh() const {
+Real BhacInterp<Physics>::r_bh() const {
     return rh_;
 }
 
 template<MHD Physics>
-Real BhacGridLoader<Physics>::mks_h() const {
+Real BhacInterp<Physics>::mks_h() const {
     return mks_h_;
 }
 
 template<MHD Physics>
-Real BhacGridLoader<Physics>::mks_r0() const {
+Real BhacInterp<Physics>::mks_r0() const {
     return mks_r0_;
 }
 
 template<MHD Physics>
-bool BhacGridLoader<Physics>::is_em_field(const std::string& name){
+bool BhacInterp<Physics>::is_em_field(const std::string& name){
     return name.size() == 2 && (name[0] == 'b' || name[0] == 'e') && name[1] >= '1' && name[1] <= '3';
 }
 
 template<MHD Physics>
-std::string BhacGridLoader<Physics>::stored_name(const std::string& name){
+std::string BhacInterp<Physics>::stored_name(const std::string& name){
     static const std::unordered_map<std::string, std::string> renamed{
         {"s1", "s_1"}, {"s2", "s_2"}, {"s3", "s_3"},
         {"b1", "b^1"}, {"b2", "b^2"}, {"b3", "b^3"},
@@ -335,24 +335,24 @@ std::string BhacGridLoader<Physics>::stored_name(const std::string& name){
 }
 
 template<MHD Physics>
-std::string BhacGridLoader<Physics>::staggered_name(const int s){
+std::string BhacInterp<Physics>::staggered_name(const int s){
     return "bs^" + std::to_string(s + 1);
 }
 
 template<MHD Physics>
-IndexType BhacGridLoader<Physics>::face_topology(const int s){
+IndexType BhacInterp<Physics>::face_topology(const int s){
     IndexType topology{0, 0, 0};
     topology[s] = 1;
     return topology;
 }
 
 template<MHD Physics>
-int BhacGridLoader<Physics>::cell_var_idx(const std::string& stored) const {
+int BhacInterp<Physics>::cell_var_idx(const std::string& stored) const {
     return this->tree_->find_group({0, 0, 0})->var_idx(stored);
 }
 
 template<MHD Physics>
-void BhacGridLoader<Physics>::load(const DatFileReader& reader, const std::string& name, const std::string& stored){
+void BhacInterp<Physics>::load(const DatFileReader& reader, const std::string& name, const std::string& stored){
     FView5D<Real> values = this->tree_->values({0, 0, 0});
     const int q = this->cell_var_idx(stored);
     reader.fill_cell_centered(
@@ -363,7 +363,7 @@ void BhacGridLoader<Physics>::load(const DatFileReader& reader, const std::strin
 }
 
 template<MHD Physics>
-void BhacGridLoader<Physics>::load_staggered_bfield(const DatFileReader& reader){
+void BhacInterp<Physics>::load_staggered_bfield(const DatFileReader& reader){
     std::array<FView5D<Real>, 3> values{this->tree_->values(face_topology(0)), this->tree_->values(face_topology(1)), this->tree_->values(face_topology(2))};
     std::array<int, 3> q;
     for (int s = 0; s < 3; ++s){
@@ -375,7 +375,7 @@ void BhacGridLoader<Physics>::load_staggered_bfield(const DatFileReader& reader)
 }
 
 template<MHD Physics>
-void BhacGridLoader<Physics>::fill_velocity(const FArray4D<Real>& xi_all){
+void BhacInterp<Physics>::fill_velocity(const FArray4D<Real>& xi_all){
     // Not i, j, k: inside the cell loop below those are the int cell indices, and a tensor
     // called with ints is plain (bounds-checked) element access, not an einsum.
     constexpr Idx<0> ii; constexpr Idx<1> jj; constexpr Idx<2> kk;
@@ -433,7 +433,7 @@ void BhacGridLoader<Physics>::fill_velocity(const FArray4D<Real>& xi_all){
 }
 
 template<MHD Physics>
-void BhacGridLoader<Physics>::fill_primitives(const DatFileReader& reader, const FArray4D<Real>& xi_all){
+void BhacInterp<Physics>::fill_primitives(const DatFileReader& reader, const FArray4D<Real>& xi_all){
     const Real gm1_over_g = (reader.adiabatic_index() - 1) / reader.adiabatic_index();
     const bool has_lfac = reader.has_cell_centered("lfac");
     const bool has_rho = reader.has_cell_centered("rho");
@@ -479,7 +479,7 @@ void BhacGridLoader<Physics>::fill_primitives(const DatFileReader& reader, const
 
 // ------------------------- Explicit instantiations -------------------------
 
-template class BhacGridLoader<MHD::Ideal>;
-template class BhacGridLoader<MHD::Resistive>;
+template class BhacInterp<MHD::Ideal>;
+template class BhacInterp<MHD::Resistive>;
 
 } // namespace oct::bhac
