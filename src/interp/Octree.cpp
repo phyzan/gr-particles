@@ -1,5 +1,3 @@
-#include "interp/Octree.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -7,6 +5,7 @@
 #include <limits>
 #include <sstream>
 #include <utility>
+#include "interp/Octree.hpp"
 
 namespace oct{
 

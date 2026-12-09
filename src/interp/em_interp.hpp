@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Octree.hpp"
-#include "diffeo/spacetimes/KerrBlackHole.hpp"
 #include <diffeo/diffeo.hpp>
 #include <memory>
 

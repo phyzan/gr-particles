@@ -1,7 +1,9 @@
 #pragma once
 
 #include <diffeo/diffeo.hpp>
-#include <pusher/contract.hpp>
+#include <contracts/particles.hpp>
+#include <odecraft/odecraft.hpp>
+#include "../interp/utils.hpp"
 
 using namespace geom;
 
@@ -25,7 +27,7 @@ struct GRLorentz{
     ADM metric;
     Real q_over_m = 0;
 
-    void Rhs(State<Real, CoordSys>& out, const Real& t, const State<Real, CoordSys>& q) const;
+    void Rhs(RhsState<Real, CoordSys>& out, const Real& t, const State<Real, CoordSys>& q) const;
 
 };
 
@@ -39,7 +41,7 @@ GRLorentz<ADM, Callable> get_lorentz_force_odesys(Callable em_getter, ADM metric
 // ================================ Definitions ================================
 
 template<typename ADM, typename Callable>
-void GRLorentz<ADM, Callable>::Rhs(State<Real, CoordSys>& out, const Real& /*t*/, const State<Real, CoordSys>& q) const {
+void GRLorentz<ADM, Callable>::Rhs(RhsState<Real, CoordSys>& out, const Real& /*t*/, const State<Real, CoordSys>& q) const {
 
     constexpr Idx<0> I; constexpr Idx<1> J; constexpr Idx<2> K;
 
@@ -69,11 +71,9 @@ void GRLorentz<ADM, Callable>::Rhs(State<Real, CoordSys>& out, const Real& /*t*/
         -lfac * geo.ddx_lapse(I) + q.co_u(J)*geo.ddx_shift(I, J) + (lapse/(2*lfac)) * geo.ddx_gcov_contracted(I)
         + q_over_m*lapse*(co_e(I) + (geo.sqrt_gdet/lfac) * epsilon(I, J, K) * u_particle(J) * b(K)); // em term
 
-    // Fill the output state
-    for (size_t d = 0; d < 3; ++d){
-        out.x[d] = xdot(d);
-        out.co_u(d) = co_udot(d);
-    }
+    // Fill the output rhs-state
+    out.xdot = xdot;
+    out.co_udot = co_udot;
 }
 
 
@@ -81,3 +81,6 @@ template<typename ADM, typename Callable>
 GRLorentz<ADM, Callable> get_lorentz_force_odesys(Callable em_getter, ADM metric, Real q_over_m){
     return {std::move(em_getter), std::move(metric), std::move(q_over_m)};
 }
+
+template<typename CoordSys>
+using Pusher = ode::BoxedSolver<Real, SD<CoordSys>, ode::UtilPolicy::RichVirtual>;

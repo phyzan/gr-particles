@@ -1,16 +1,13 @@
 #include <cstddef>
-#include <diffeo/diffeo.hpp>
-#include "diffeo/coordinates/transformations.hpp"
-#include "input/init.hpp"
-#include "interp/em_interp.hpp"
 #include <fstream>
 #include <iostream>
 #include <ostream>
+#include <stdexcept>
+#include <variant>
 #include <pusher/grid_to_native.hpp>
 #include <interp/BhacInterp.hpp>
 #include <odecraft/odecraft.hpp>
-#include <stdexcept>
-#include <variant>
+#include <diffeo/diffeo.hpp>
 #include <output/output.hpp>
 
 
@@ -100,11 +97,14 @@ Pusher<KerrCoordSys> get_pusher(const oct::bhac::BhacInterp<Physics>& bhac_inter
 
             const State<Real, KerrCoordSys> q0 = initial_state<KerrCoordSys>(params, alpha);
 
-            State<Real, KerrCoordSys> rtol_full, atol_full;
+            // rtol weighs the size of each coordinate, so it is a State, and atol bounds the
+            // errors, displacements, so it is an RhsState
+            State<Real, KerrCoordSys> rtol_full;
+            RhsState<Real, KerrCoordSys> atol_full;
             rtol_full.x.data.fill(params.rtol);
             rtol_full.co_u.fastor().fill(params.rtol);
-            atol_full.x.data.fill(params.atol);
-            atol_full.co_u.fastor().fill(params.atol);
+            atol_full.xdot.fastor().fill(params.atol);
+            atol_full.co_udot.fastor().fill(params.atol);
 
             return ode::Steppers::make<ode::UtilPolicy::RichVirtual, SD<KerrCoordSys>>(
                 id,

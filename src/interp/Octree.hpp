@@ -10,7 +10,6 @@
 #include <unordered_map>
 #include <vector>
 #include "utils.hpp"
-#include "pusher/contract.hpp"
 
 
 namespace oct{
@@ -18,7 +17,6 @@ namespace oct{
 //      (1, 0, 0) for face-centered in the x-direction
 using IndexType = std::array<int, 3>; // Name stolen from AMReX
 
-using namespace grel;
 
 // Lets clang warn when a returned view outlives the object it points into. Other compilers ignore it.
 #ifdef __has_cpp_attribute
