@@ -18,54 +18,79 @@ so even for a time-dependent vectorfield, it remains frozen while we integrate
 over the flow line.
 */
 
+
 #include "diffeo/coordinates/coordinates.hpp"
-#include "diffeo/einsum/tensors.hpp"
-#include "odecraft/DenseOde/OdeInt.hpp"
-#include "odecraft/OdeResult/OdeResult.hpp"
+#include "interp/em_interp.hpp"
+#include "interp/utils.hpp"
+#include "odecraft/OdeSystem/SystemTraits.hpp"
+#include "odecraft/Toolkit/Tools.hpp"
+#include "odecraft/VectorFields/VectorFields.hpp"
+#include <algorithm>
+#include <cmath>
 #include <contracts/lines.hpp>
 #include <odecraft/odecraft.hpp>
+#include <diffeo/diffeo.hpp>
 #include <utility>
 
-template<typename F, typename T, size_t N, typename CoordSys>
-concept isVecField =
-    requires(F f, geom::Vector<T, N>& out,
-             const geom::Coordinates<CoordSys, T>& x)
-    {
-        { f(out, x) } -> std::same_as<void>;
-    };
+template<typename CoordSys>
+using LineSD = StreamLineDescriptor<CoordSys>;
 
-template<typename CoordSys, typename T, isVecField<T, CoordSys::N, CoordSys> F, typename Stepper>
-ode::OdeResult<T, StreamLineDescriptor<CoordSys>> integrate_field_line(const F& f, geom::Coordinates<CoordSys, T> x0, T length, T rtol, T atol, T min_step, T max_step, T stepsize, size_t n_points, Stepper /*stepper*/){
+template<oct::MHD Physics, typename MetricType>
+struct InterpolatedMagneticField{
+public:
+    using CoordSys = typename MetricType::CoordSys;
+    using SD = LineSD<CoordSys>;
+    using JacMat = ode::jacmat_t<Real, SD>;
+    using Coords = geom::Coordinates<CoordSys, Real>;
 
-// Stepper /*stepper*/, OdeType ode, T t0, State q0, RealState rtol, RealRhs atol, T min_step=0, T max_step=0, T stepsize=0, int dir=1, EventList<T, State> events={}
+    InterpolatedMagneticField(oct::EMInterpolator<Physics, MetricType> interpolator, geom::Coordinates<CoordSys, Real> coord_scale) :
+        interpolator_(std::move(interpolator)),
+        xmin{interpolator_.tree().grid()->xmin()},
+        xmax{interpolator_.tree().grid()->xmax()},
+        fd_(std::move(coord_scale)) {}
 
-    using Coords = geom::Coordinates<CoordSys, T>;
-    Coords rtol_full;
-    rtol_full.data.fill(rtol);
+    /// @brief The magnetic field, normalized in the coordinate space (not true gr-norm)
+    void rhs(geom::Vector<Real, 3>& out, geom::Coordinates<CoordSys, Real> x) const {
+        /*
+        The direction of the magnetic field, as a vector field in the coordinates x of its grid:
 
-    geom::Vector<T, CoordSys::N> atol_full;
-    atol_full.fastor().fill(atol);
+            dx^i/ds = B^i/|B|,   |B|^2 = sum_i (B^i)^2
 
-    ode::ODE<T, StreamLineDescriptor<CoordSys>> ode(Stepper{},
-        ode::OdeData{
-            [&](geom::Vector<T, CoordSys::N>& xdot, const T& /*t*/, const Coords& x){
-                f(xdot, x);
-            },
-        },
-        T{0}, std::move(x0), std::move(rtol_full), std::move(atol_full),
-        min_step, max_step, stepsize
-    );
+        Its lines are the ones of B^i, but the parameter s is their length in the coordinates x. Along B^i itself it
+        would depend on |B|, which spans many orders of magnitude, so no length or step would suit all the lines.
 
-    ode::OdeResult<T, StreamLineDescriptor<CoordSys>> result;
-
-    std::vector<T> points(n_points + 1);
-    const T ds = length / n_points;
-    points[0] = 0;
-    for (size_t i = 1; i < n_points; ++i){
-        points[i] = ds*i;
+        Past the edges along s and vartheta the field is the one on the edge, so that a line crosses them smoothly.
+        */
+        for (size_t d = 0; d < 2; ++d){ // the interpolator wraps phi_ks by itself
+            x[d] = std::clamp(x[d], xmin[d], std::nextafter(xmax[d], xmin[d])); // the grid is half-open
+        }
+        out.fastor().fill(0);
+        interpolator_.interp_b(out, x);
+        const Real norm = std::hypot(out(0), out(1), out(2));
+        if (norm > 0){
+            for (size_t d = 0; d < 3; ++d){
+                out(d) /= norm;
+            }
+        }
     }
-    points.back() = length;
 
-    ode.integrate_until(&result, length, {}, nullptr, points);
-    return result;
+    void jac(JacMat& out, const geom::Coordinates<CoordSys, Real>& coords) const {
+        fd_.jac([&](auto& xdot, const auto& x){
+            this->rhs(xdot, x);
+        }, out, coords);
+    }
+
+private:
+    oct::EMInterpolator<Physics, MetricType> interpolator_;
+    geom::Coordinates<CoordSys, Real> xmin;
+    geom::Coordinates<CoordSys, Real> xmax;
+    ode::sys::FinDiffTrait<Real, LineSD<CoordSys>> fd_;
+};
+
+
+template<oct::MHD Physics, typename MetricType>
+auto get_vector_field(oct::EMInterpolator<Physics, MetricType> interpolator, geom::Coordinates<typename MetricType::CoordSys, Real> coord_scale){
+    using SD = LineSD<typename MetricType::CoordSys>;
+    InterpolatedMagneticField<Physics, MetricType> ode_system(std::move(interpolator), coord_scale);
+    return ode::VectorField<Real, SD, InterpolatedMagneticField<Physics, MetricType>> {std::move(ode_system)};
 }

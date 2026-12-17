@@ -20,3 +20,13 @@ std::ostream& write_trajectory(std::ostream& os, const std::vector<geom::Coordin
     }
     return os;
 }
+
+/// @brief A '#Streamlines' section, with the lines one after the other: each as a trajectory, with an empty line in between
+template<typename CoordSys>
+std::ostream& write_streamlines(std::ostream& os, const std::vector<std::vector<geom::Coordinates<CoordSys, Real>>>& lines){
+    os << "\n#Streamlines";
+    for (const auto& line : lines){
+        write_trajectory(os, line);
+    }
+    return os;
+}

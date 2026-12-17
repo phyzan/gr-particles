@@ -8,6 +8,7 @@
 using namespace geom;
 
 /*
+The Rhs of the Lorentz force, a callable: ode::define_ode_system makes an ode system out of it.
 Generic over the em-field getter and the metric, so it is defined in this header.
 Specific instantiations can be compiled once in a .cpp, with extern template declarations here.
 */
@@ -27,13 +28,13 @@ struct GRLorentz{
     ADM metric;
     Real q_over_m = 0;
 
-    void Rhs(RhsState<Real, CoordSys>& out, const Real& t, const State<Real, CoordSys>& q) const;
+    void operator()(RhsState<Real, CoordSys>& out, const Real& t, const State<Real, CoordSys>& q) const;
 
 };
 
 
 template<typename ADM, typename Callable>
-GRLorentz<ADM, Callable> get_lorentz_force_odesys(Callable em_getter, ADM metric, Real q_over_m);
+GRLorentz<ADM, Callable> get_lorentz_force_rhs(Callable em_getter, ADM metric, Real q_over_m);
 
 // TODO : Allow for time-dependent em-fields
 
@@ -41,7 +42,7 @@ GRLorentz<ADM, Callable> get_lorentz_force_odesys(Callable em_getter, ADM metric
 // ================================ Definitions ================================
 
 template<typename ADM, typename Callable>
-void GRLorentz<ADM, Callable>::Rhs(RhsState<Real, CoordSys>& out, const Real& /*t*/, const State<Real, CoordSys>& q) const {
+void GRLorentz<ADM, Callable>::operator()(RhsState<Real, CoordSys>& out, const Real& /*t*/, const State<Real, CoordSys>& q) const {
 
     constexpr Idx<0> I; constexpr Idx<1> J; constexpr Idx<2> K;
 
@@ -78,9 +79,9 @@ void GRLorentz<ADM, Callable>::Rhs(RhsState<Real, CoordSys>& out, const Real& /*
 
 
 template<typename ADM, typename Callable>
-GRLorentz<ADM, Callable> get_lorentz_force_odesys(Callable em_getter, ADM metric, Real q_over_m){
+GRLorentz<ADM, Callable> get_lorentz_force_rhs(Callable em_getter, ADM metric, Real q_over_m){
     return {std::move(em_getter), std::move(metric), std::move(q_over_m)};
 }
 
 template<typename CoordSys>
-using Pusher = ode::BoxedSolver<Real, SD<CoordSys>, ode::UtilPolicy::RichVirtual>;
+using Pusher = ode::BoxedEventSolver<Real, SD<CoordSys>>;

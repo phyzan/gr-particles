@@ -1,6 +1,6 @@
 [io]
 datfile = 'data0607.dat'
-output = 'here.csv'
+output = 'output.txt'
 wnames = 'd s1 s2 s3 tau b1 b2 b3 Ds dtr1 lfac xi'
 
 [grid]
@@ -26,9 +26,23 @@ time = 10000.0
 r_max = 200 # Default: The radius at the outer grid edge 
 
 [physics]
-q_over_m = 1
+q_over_m = 100
 mhd = "ideal"                # or "resistive"
 
 [particle]                   # initial conditions, whatever integration.coordinates is
 position = [3, 0.2, 0.3]   # x^i in sks: (r, theta, phi_ks)
 velocity = [4, 5, 5]   # u_i in cks: the covariant (u_x, u_y, u_z). This is (u_r, u_theta, u_phi) = (4, 5, 5) in sks
+
+[streamlines]                # magnetic field lines. Lengths are in mks coordinates: (log(r - r0), vartheta, phi_ks)
+grid = [50, 50, 50]          # seeding points along (log(r - r0), vartheta, phi_ks), at least 2 each. More points: denser lines
+# r_min = 1.5                # sks. Default: the radius at the inner grid edge
+r_max = 30                   # sks. Default: the radius at the outer grid edge
+min_length = 1.0             # shorter lines are dropped
+max_length = 10.0            # of a line, to each side of its seed
+ds = 0.05                    # distance between the stored points of a line
+method = "RK45"
+rtol = 1e-6                  # adaptive methods only, required
+atol = 1e-6                  # adaptive methods only, required
+min_step = 0.0               # adaptive methods only, optional (0: no minimum)
+max_step = 0.0               # adaptive methods only, optional (0: no maximum)
+first_step = 0.0             # adaptive: optional (0: automatic). Fixed-step (Euler, RK4): the step, required

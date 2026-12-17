@@ -44,7 +44,43 @@ The run's parameters, as read_parameters() reads them from a TOML file:
     [particle]                   # initial conditions, whatever integration.coordinates is
     position = [5.0, 0.1, 0.0]   # x^i in sks: (r, theta, phi_ks)
     velocity = [0.0, 0.0, 0.0]   # u_i in cks: the covariant spatial components (u_x, u_y, u_z) of the 4-velocity
+
+    [streamlines]                # of the magnetic field. Lengths are in mks: along (log(r - r0), vartheta, phi_ks)
+    grid = [30, 30, 30]          # points of the seeding grid along (s, vartheta, phi_ks), >= 2 each
+    r_min = 1.5                  # sks, optional (default: the inner edge of the grid)
+    r_max = 30                   # sks, optional (default: the outer edge of the grid)
+    min_length = 1.0             # shorter lines are dropped
+    max_length = 10.0            # of a line, to each side of its seed
+    ds = 0.05                    # the distance between the stored points of a line
+    method = "RK45"              # this and the ones below: as in [integration]
+    rtol = 1e-6
+    atol = 1e-6
+    min_step = 0.0
+    max_step = 0.0
+    first_step = 0.0
 */
+
+// The parameters of an ode solver, the same in every section that has one
+struct SolverParams{
+    std::string method;
+    bool fixed_step = false; // whether `method` takes fixed steps (Euler, RK4)
+    Real rtol = 0;
+    Real atol = 0;
+    Real min_step = 0;
+    Real max_step = 0;
+    Real first_step = 0;
+};
+
+struct StreamlineParams{
+    std::array<int, 3> grid{};
+    Real r_min = 0; // sks
+    Real r_max = 0; // sks
+    Real min_length = 0;
+    Real max_length = 0;
+    Real ds = 0;
+    SolverParams solver;
+};
+
 struct InParams{
 
     // ----- [io] -----
@@ -63,13 +99,7 @@ struct InParams{
 
     // ----- [integration] -----
     std::string kerr_coords;
-    std::string method;
-    bool fixed_step = false; // whether `method` takes fixed steps (Euler, RK4)
-    Real rtol = 0;
-    Real atol = 0;
-    Real min_step = 0;
-    Real max_step = 0;
-    Real first_step = 0;
+    SolverParams solver;
     size_t step_count = 0;
     Real time = 0;
     Real r_min = 0;
@@ -82,6 +112,9 @@ struct InParams{
     // ----- [particle] -----
     std::array<Real, 3> position{}; // x^i in sks: (r, theta, phi_ks), whatever kerr_coords is
     std::array<Real, 3> velocity{}; // u_i, covariant, in cks: (u_x, u_y, u_z), whatever kerr_coords is
+
+    // ----- [streamlines] -----
+    StreamlineParams streamlines;
 
 };
 

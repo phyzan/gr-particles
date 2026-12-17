@@ -1,5 +1,6 @@
 #include "interp/em_interp.hpp"
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 
 namespace oct{
@@ -15,6 +16,20 @@ const typename EMInterpolator<Physics, MetricType>::LeviCivita EMInterpolator<Ph
 template<MHD Physics, typename MetricType>
 const MetricType& EMInterpolator<Physics, MetricType>::metric() const {
     return metric_;
+}
+
+template<MHD Physics, typename MetricType>
+bool EMInterpolator<Physics, MetricType>::interp_b(Vector<Real, 3>& b_out, const Coordinates<CoordSys, Real>& coords) const {
+    constexpr size_t b_off = B_FIELD_IDX();
+    std::array<Real, 3> out;
+    if (this->interp_requested(out, coords, {b_off, b_off+1, b_off+2})){
+        for (size_t d = 0; d < 3; ++d){
+            b_out(d) = out[d];
+        }
+        return true;
+    } else {
+        return false;
+    }
 }
 
 template<MHD Physics, typename MetricType>
@@ -50,8 +65,9 @@ bool EMInterpolator<Physics, MetricType>::interp_em(Vector<Real, 3>& b_out, CoVe
             return V_FIELD_IDX();
         }
     }();
+    constexpr size_t b_off = B_FIELD_IDX();
     std::array<Real, 6> out;
-    if (this->interp_both<offset>(out, coords)){
+    if (this->interp_requested(out, coords, {b_off, b_off+1, b_off+2, offset, offset+1, offset+2})){
         this->get_em(b_out, e_out, out, metric_.sqrt_gdet(coords));
         return true;
     } else {
@@ -61,9 +77,10 @@ bool EMInterpolator<Physics, MetricType>::interp_em(Vector<Real, 3>& b_out, CoVe
 
 template<MHD Physics, typename MetricType>
 bool EMInterpolator<Physics, MetricType>::interp_bv(Vector<Real, 3>& b_out, Vector<Real, 3>& v_out, const Coordinates<CoordSys, Real>& coords) const {
-    constexpr size_t offset = V_FIELD_IDX();
+    constexpr size_t b_off = B_FIELD_IDX();
+    constexpr size_t v_off = V_FIELD_IDX();
     std::array<Real, 6> out;
-    if (this->interp_both<offset>(out, coords)){
+    if (this->interp_requested(out, coords, {b_off, b_off+1, b_off+2, v_off, v_off+1, v_off+2})){
         for (size_t d = 0; d < 3; ++d){
             b_out(d) = out[d];
             v_out(d) = out[d + 3];
@@ -75,8 +92,8 @@ bool EMInterpolator<Physics, MetricType>::interp_bv(Vector<Real, 3>& b_out, Vect
 }
 
 template<MHD Physics, typename MetricType>
-template<size_t SECOND_FIELD_OFFSET>
-bool EMInterpolator<Physics, MetricType>::interp_both(std::array<Real, 6>& out, const Coordinates<CoordSys, Real>& x) const {
+template<size_t N>
+bool EMInterpolator<Physics, MetricType>::interp_requested(std::array<Real, N>& out, const Coordinates<CoordSys, Real>& x, const std::array<size_t, N> offsets) const {
     /*
     phi_ks has period 2pi, but a state integrated in mks or sks is not wrapped: bring phi_ks into [phi_min, phi_min + 2pi),
     for any number of periods away. The period is 2pi whatever the grid's extent in phi: a grid covering
@@ -112,11 +129,9 @@ bool EMInterpolator<Physics, MetricType>::interp_both(std::array<Real, 6>& out, 
         const TopologicalGroup& group = tree_->data()[0];
         FView5D<const Real> values = group.values();
         FView3D<const Real> view3d(nullptr, values.shape(), 3);
-        for (size_t q = 0; q < 3; ++q){
-            view3d.set_data(values.ptr(0, 0, 0, B_FIELD_IDX() + q, leaf_idx));
+        for (size_t q = 0; q < N; ++q){
+            view3d.set_data(values.ptr(0, 0, 0, offsets[q], leaf_idx));
             out[q] = OctreeInterp::interp_single(view3d, weight, cell);
-            view3d.set_data(values.ptr(0, 0, 0, SECOND_FIELD_OFFSET + q, leaf_idx));
-            out[q+3] = OctreeInterp::interp_single(view3d, weight, cell);
         }
 
         return true;

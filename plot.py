@@ -1,4 +1,4 @@
-import sys
+import argparse
 import numpy as np
 from numpy.typing import NDArray
 import matplotlib.pyplot as plt
@@ -52,14 +52,17 @@ def draw_ergosphere(ax: Axes3D, spin: float, theta: np.ndarray, phi: np.ndarray)
     return Patch(color="tab:orange", alpha=0.12, label="Ergosphere")
 
 
-def read_output(path: str) -> tuple[dict[str, float], NDArray[np.float64]]:
+def read_output(path: str) -> tuple[dict[str, float], NDArray[np.float64], list[NDArray[np.float64]]]:
     """
     Reads the file written by the C++ code: a '#Header' section of 'key = value' lines,
-    then a '#Data' section of three rows (x, y, z in cks), one column per sample.
-    Returns the header and the trajectory as an array of shape (3, n_samples).
+    then a '#Data' section of three rows (x, y, z in cks), one column per sample,
+    then a '#Streamlines' section with three such rows for every magnetic field line.
+    Returns the header, the trajectory as an array of shape (3, n_samples), and the
+    streamlines, each of shape (3, n_points).
     """
     header: dict[str, float] = {}
     rows: list[NDArray[np.float64]] = []
+    line_rows: list[NDArray[np.float64]] = []
     section = ""
     with open(path) as f:
         for line in f:
@@ -74,10 +77,15 @@ def read_output(path: str) -> tuple[dict[str, float], NDArray[np.float64]]:
                 header[key.strip()] = float(value)
             elif section == "data":
                 rows.append(np.array(line.split(), dtype=np.float64))
+            elif section == "streamlines":
+                line_rows.append(np.array(line.split(), dtype=np.float64))
 
     if len(rows) != 3:
         raise ValueError(f"Expected 3 data rows (x, y, z) in '{path}', found {len(rows)}")
-    return header, np.vstack(rows)
+    if len(line_rows) % 3 != 0:
+        raise ValueError(f"Expected 3 rows (x, y, z) per streamline in '{path}', found {len(line_rows)} rows in total")
+    streamlines = [np.vstack(line_rows[i:i+3]) for i in range(0, len(line_rows), 3)]
+    return header, np.vstack(rows), streamlines
 
 
 def plot_trajectory(ax: Axes3D, x: NDArray[np.float64], t: NDArray[np.float64] | None = None):
@@ -106,8 +114,37 @@ def plot_trajectory(ax: Axes3D, x: NDArray[np.float64], t: NDArray[np.float64] |
     ]
 
 
-def main(path: str):
-    header, x = read_output(path)
+def plot_streamlines(ax: Axes3D, lines: list[NDArray[np.float64]]):
+    """
+    Draws the magnetic field lines, each of shape (3, n_points), in cks coordinates.
+    Returns the legend handles.
+    """
+    if not lines:
+        return []
+    ax.add_collection3d(Line3DCollection([line.T for line in lines], colors="tab:purple", linewidths=0.6, alpha=0.35))
+    return [Line2D([], [], color="tab:purple", linewidth=1, alpha=0.6, label=f"Magnetic field lines ({len(lines)})")]
+
+
+def clip(x: NDArray[np.float64], lim: float) -> NDArray[np.float64]:
+    """
+    x with the points outside the box [-lim, lim]^3 set to nan, which are not drawn:
+    matplotlib does not clip 3D curves at the limits of the axes.
+    """
+    return np.where(np.all(np.abs(x) <= lim, axis=0), x, np.nan)
+
+
+def main(path: str, lim: float | None = None):
+    """
+    lim: half the width of the box drawn, in units of M. By default everything fits in it.
+    """
+    header, x, streamlines = read_output(path)
+    n_samples = x.shape[1]
+    if lim is None:
+        lim = float(max(np.max(np.abs(curve)) for curve in (x, *streamlines))) * 1.05
+    else:
+        x = clip(x, lim)
+        streamlines = [clip(line, lim) for line in streamlines]
+        streamlines = [line for line in streamlines if not np.all(np.isnan(line))]
     spin = header["spin"]
 
     theta, phi = np.meshgrid(np.linspace(0, np.pi, 50), np.linspace(0, 2*np.pi, 50))
@@ -118,11 +155,11 @@ def main(path: str):
     handles = [
         draw_horizon(ax, spin, theta, phi),
         draw_ergosphere(ax, spin, theta, phi),
+        *plot_streamlines(ax, streamlines),
         *plot_trajectory(ax, x),
     ]
 
     # Equal scaling on all axes, so the horizon is not distorted
-    lim = float(np.max(np.abs(x))) * 1.05
     ax.set_xlim(-lim, lim)
     ax.set_ylim(-lim, lim)
     ax.set_zlim(-lim, lim)
@@ -131,11 +168,15 @@ def main(path: str):
     ax.set_xlabel("$x$ [M]")
     ax.set_ylabel("$y$ [M]")
     ax.set_zlabel("$z$ [M]")
-    ax.set_title(f"Particle trajectory, {x.shape[1]} samples")
+    ax.set_title(f"Particle trajectory, {n_samples} samples")
     ax.legend(handles=handles, loc="upper left")
 
     plt.show()
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "here.csv")
+    parser = argparse.ArgumentParser(description="Plots the particle trajectory and the magnetic field lines")
+    parser.add_argument("path", nargs="?", default="here.csv", help="the output file of gr-particles")
+    parser.add_argument("--lim", type=float, help="draw only the box [-lim, lim]^3, in units of M")
+    args = parser.parse_args()
+    main(args.path, args.lim)

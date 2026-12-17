@@ -23,6 +23,7 @@ public:
     using CoordSys = typename MetricType::CoordSys;
     using LeviCivita = Tensor<Real, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>, Ax<Loc::Dn, 3>>;
 
+    static constexpr MHD physics_mode = Physics;
     static const LeviCivita epsilon;
 
     EMInterpolator() = delete;
@@ -65,6 +66,8 @@ public:
 
     const MetricType& metric() const;
 
+    bool interp_b(Vector<Real, 3>& b_out, const Coordinates<CoordSys, Real>& coords) const;
+
     /// @brief fields = [b, v] or [b, e]
     void get_em(Vector<Real, 3>& b_out, CoVector<Real, 3>& e_out, std::array<Real, 6> fields, Real sqrt_gdet) const;
 
@@ -72,15 +75,12 @@ public:
 
     bool interp_bv(Vector<Real, 3>& b_out, Vector<Real, 3>& v_out, const Coordinates<CoordSys, Real>& coords) const;
 
-protected:
+    template<size_t N>
+    bool interp_requested(std::array<Real, N>& out, const Coordinates<CoordSys, Real>& x, std::array<size_t, N> offsets) const;
 
+protected:
     std::shared_ptr<oct::OctreeInterp> tree_;
     MetricType metric_{};
-
-private:
-
-    template<size_t SECOND_FIELD_OFFSET>
-    bool interp_both(std::array<Real, 6>& out, const Coordinates<CoordSys, Real>& x) const;
 };
 
 

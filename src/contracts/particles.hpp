@@ -30,12 +30,12 @@ struct RhsState{
 
 /*
 The odecraft system descriptor of a particle: its states are State, points of phase space, and its
-rhs-states RhsState, their rates and displacements. Both are viewed as the flat 6-vector
+rhs-states RhsState, their rates. Both are viewed as the flat 6-vector
 (x^0, x^1, x^2, u_0, u_1, u_2), and get_x/get_u reach the members of either, so one loop walks any
 mix of them.
 
 The Jacobian is the dense 6x6 matrix of VectorDescriptor<6>, J(i, j) = df_i/dq_j in that order. Its
-linear algebra, on rhs-states, is reused by copying them into std::array<S, 6> and back. The Jacobian
+linear algebra is reused by copying the states and rhs-states into std::array<S, 6> and back. The Jacobian
 fills (for_each_column/for_each_row) cannot copy: the solvers write to the elements they get (e.g.
 the finite differences perturb q_j in place before calling the rhs), so they walk the states through
 at().
@@ -132,10 +132,10 @@ private:
             each(f, proto, rest...);
         }
 
-        template<typename F, typename V>
-        static bool all_true(F&& f, const state_type<V>& state){
+        template<typename F, typename First, typename... Rest>
+        static bool all_true(F&& f, First&& proto, Rest&&... rest){
             for (size_t i = 0; i < N; ++i){
-                if (!f(at(state, i))){
+                if (!f(at(proto, i), at(rest, i)...)){
                     return false;
                 }
             }
@@ -166,17 +166,18 @@ public:
         return (i < 3) ? get_x(q, i) : get_u(q, i - 3);
     }
 
-    template<typename S>
-    static array_type<S> to_array(const rhs_type<S>& v){
-        array_type<S> out;
+    // Of a state or an rhs-state, as at()
+    template<typename Q>
+    static auto to_array(const Q& v){
+        array_type<std::remove_cvref_t<decltype(at(v, 0))>> out;
         for (size_t i = 0; i < N; ++i){
             out[i] = at(v, i);
         }
         return out;
     }
 
-    template<typename S>
-    static void from_array(rhs_type<S>& out, const array_type<S>& arr){
+    template<typename Q, typename S>
+    static void from_array(Q& out, const array_type<S>& arr){
         for (size_t i = 0; i < N; ++i){
             at(out, i) = arr[i];
         }
@@ -187,10 +188,14 @@ public:
         return s*s;
     }
 
-    // States and rhs-states in any mix, e.g. y_new = y + h*f
-    template<typename F, typename First, typename... Rest>
-    static void for_each(F&& f, First&& proto, Rest&&... rest){
-        each(f, proto, rest...);
+    // States and rhs-states together, e.g. y_new = y + h*f
+    template<typename F, typename SP, typename RP, typename... Q, typename... R>
+    static void mixed_for_each(F&& f, SP&& state_proto, RP&& rhs_proto, std::tuple<Q...> states, std::tuple<R...> rhs_states){
+        std::apply([&](auto&... q){
+            std::apply([&](auto&... r){
+                each(f, state_proto, q..., rhs_proto, r...);
+            }, rhs_states);
+        }, states);
     }
 
     template<typename To, typename From>
@@ -210,9 +215,14 @@ public:
             // static shape, do nothing
         }
 
-        template<typename F, typename V>
-        static bool all_true(F&& f, const jacobian_matrix<V>& J){
-            return Base::all_true(std::forward<F>(f), J);
+        template<typename F, typename First, typename... Rest>
+        static void for_each(F&& f, First&& J, Rest&&... rest){
+            Base::for_each(std::forward<F>(f), std::forward<First>(J), std::forward<Rest>(rest)...);
+        }
+
+        template<typename F, typename First, typename... Rest>
+        static bool all_true(F&& f, First&& J, Rest&&... rest){
+            return Base::all_true(std::forward<F>(f), std::forward<First>(J), std::forward<Rest>(rest)...);
         }
 
         // out = std::tie(J_0, J_1, ...): states and rhs-states in any mix, such that g(states[j]...)
@@ -246,22 +256,22 @@ public:
             Base::template scale<T>(out, c, src);
         }
 
-        // The vectors are rhs-states
+        // The vectors multiplied, and solved for, are states, and the products and right-hand sides rhs-states
         struct linalg{
 
             using pivots_type = typename Base::linalg::pivots_type;
 
-            // out = J * v. out must not be v.
+            // out = J * v
             template<typename T>
-            static void dot(rhs_type<value_type<T>>& out, const jacobian_matrix<value_type<T>>& J, const rhs_type<value_type<T>>& v){
+            static void dot(rhs_type<value_type<T>>& out, const jacobian_matrix<value_type<T>>& J, const state_type<value_type<T>>& v){
                 array_type<value_type<T>> res;
                 Base::linalg::template dot<T>(res, J, to_array(v));
                 from_array(out, res);
             }
 
-            // out += a*J*v. out must not be v.
+            // out += a*J*v
             template<typename T>
-            static void dot_add(rhs_type<value_type<T>>& out, const T& a, const jacobian_matrix<value_type<T>>& J, const rhs_type<value_type<T>>& v){
+            static void dot_add(rhs_type<value_type<T>>& out, const T& a, const jacobian_matrix<value_type<T>>& J, const state_type<value_type<T>>& v){
                 array_type<value_type<T>> res = to_array(out);
                 Base::linalg::template dot_add<T>(res, a, J, to_array(v));
                 from_array(out, res);
@@ -278,9 +288,9 @@ public:
                 return Base::linalg::template lu_factor<T>(A, piv);
             }
 
-            // x = A^-1 * b. x may be b.
+            // x = A^-1 * b
             template<typename T>
-            static void lu_solve(rhs_type<value_type<T>>& x, const jacobian_matrix<value_type<T>>& LU, const pivots_type& piv, const rhs_type<value_type<T>>& b){
+            static void lu_solve(state_type<value_type<T>>& x, const jacobian_matrix<value_type<T>>& LU, const pivots_type& piv, const rhs_type<value_type<T>>& b){
                 array_type<value_type<T>> res = to_array(b);
                 Base::linalg::template lu_solve<T>(res, LU, piv, res);
                 from_array(x, res);

@@ -55,7 +55,7 @@ inline auto lorentz_force_from_grid(DerivedEMInterp interpolator, Real q_over_m)
     using Getter = EMGetterFromGrid<Physics, DerivedEMInterp>;
     Getter em_getter(std::move(interpolator));
     using Coords = typename Getter::Coords;
-    return get_lorentz_force_odesys(
+    return get_lorentz_force_rhs(
         [=](CoVector<Real, 3>& e, Vector<Real, 3>& b, const Coords& x, const Real sqrt_g){
             em_getter.get(e, b, x, sqrt_g);
         },
@@ -70,7 +70,7 @@ inline auto lorentz_force_from_grid(
 
     TransformativeEMGetterFromGrid<Physics, DerivedEMInterp, OutMetric> em_getter(std::move(interpolator), std::move(metric));
     using Coords = typename OutMetric::Coords;
-    return get_lorentz_force_odesys(
+    return get_lorentz_force_rhs(
         [=](CoVector<Real, 3>& e, Vector<Real, 3>& b, const Coords& x, const Real sqrt_g){
             em_getter.get(e, b, x, sqrt_g, args...);
         },

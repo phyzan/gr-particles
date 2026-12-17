@@ -1,3 +1,12 @@
+#include "diffeo/coordinates/KerrCoords.hpp"
+#include "diffeo/coordinates/coordinates.hpp"
+#include "diffeo/spacetimes/KerrBlackHole.hpp"
+#include "integrate/streamlines.hpp"
+#include "interp/em_interp.hpp"
+#include "interp/utils.hpp"
+#include "odecraft/OdeSystem/Factory.hpp"
+#include "odecraft/Steppers/Steppers.hpp"
+#include "odecraft/VectorFields/VectorFields.hpp"
 #include <cstddef>
 #include <fstream>
 #include <iostream>
@@ -93,31 +102,30 @@ Pusher<KerrCoordSys> get_pusher(const oct::bhac::BhacInterp<Physics>& bhac_inter
 
     return from_rhs<KerrCoordSys, Physics>(
         [&](auto rhs){
-            const ode::Steppers::Id id = ode::Steppers::getID(params.method);
+            const ode::Steppers::Id id = ode::Steppers::getID(params.solver.method);
 
             const State<Real, KerrCoordSys> q0 = initial_state<KerrCoordSys>(params, alpha);
 
-            // rtol weighs the size of each coordinate, so it is a State, and atol bounds the
-            // errors, displacements, so it is an RhsState
-            State<Real, KerrCoordSys> rtol_full;
-            RhsState<Real, KerrCoordSys> atol_full;
-            rtol_full.x.data.fill(params.rtol);
-            rtol_full.co_u.fastor().fill(params.rtol);
-            atol_full.xdot.fastor().fill(params.atol);
-            atol_full.co_udot.fastor().fill(params.atol);
+            // The same value for every coordinate
+            const auto uniform = [](const Real value){
+                State<Real, KerrCoordSys> res;
+                res.x.data.fill(value);
+                res.co_u.fastor().fill(value);
+                return res;
+            };
 
-            return ode::Steppers::make<ode::UtilPolicy::RichVirtual, SD<KerrCoordSys>>(
+            return ode::Steppers::make_event_stepper<Real, SD<KerrCoordSys>>(
                 id,
-                std::move(rhs),
+                ode::make_event_list<Real, State<Real, KerrCoordSys>>(std::move(inner_event), std::move(outer_event)),
+                // The scale of the finite differences: in geometrized units every coordinate is of order 1
+                ode::define_ode_system<Real, SD<KerrCoordSys>>(std::move(rhs), uniform(1)),
                 static_cast<Real>(0.0),
                 q0,
-                rtol_full, atol_full,
-                params.min_step,
-                params.max_step,
-                params.first_step,
-                1,
-                ode::make_event_list<Real, State<Real, KerrCoordSys>>(std::move(inner_event), std::move(outer_event))
-            );
+                uniform(params.solver.rtol), uniform(params.solver.atol),
+                params.solver.min_step,
+                params.solver.max_step,
+                params.solver.first_step,
+                1);
         },
         bhac_interp, params.q_over_m, alpha, h, r0);
 }
@@ -164,20 +172,54 @@ std::ostream& integrate(std::ostream& out, Pusher<KerrCoordSys>& pusher, const I
     return out;
 }
 
+/// @brief The magnetic field lines, integrated in the MKS grid and returned in CKS
+template<oct::MHD Physics>
+std::vector<std::vector<Coordinates<CKS3D, Real>>> integrate_streamlines(const oct::bhac::BhacInterp<Physics>& bhac_interp, const InParams& params, const Real alpha){
+    const StreamlineParams& p = params.streamlines;
+
+    // All of the grid along vartheta and phi_ks
+    Coordinates<MKS3D, Real> x_min{bhac_interp.tree().grid()->xmin()};
+    Coordinates<MKS3D, Real> x_max{bhac_interp.tree().grid()->xmax()};
+    x_min.s() = log(p.r_min - params.r0);
+    x_max.s() = log(p.r_max - params.r0);
+
+    std::vector<ode::streamline_t<Real, LineSD<MKS3D>>> lines_mks;
+    perform_heavy_block([&](){
+        lines_mks = get_vector_field<Physics, adm::KerrMKS3D<Real>>(static_cast<const oct::EMInterpolator<Physics, adm::KerrMKS3D<Real>>&>(bhac_interp), {1, 1, 1}).make_streamlines(
+            x_min, x_max, p.min_length, p.max_length, p.ds, {p.grid[0], p.grid[1], p.grid[2]},
+            p.solver.rtol, p.solver.atol, p.solver.min_step, p.solver.max_step, p.solver.first_step,
+            ode::Steppers::getID(p.solver.method));
+    }, "Integrating streamlines", "Streamlines completed!", std::cout);
+    std::cout << lines_mks.size() << " streamlines\n";
+
+    std::vector<std::vector<Coordinates<CKS3D, Real>>> lines_cks;
+    lines_cks.reserve(lines_mks.size());
+    for (const auto& line_mks : lines_mks){
+        auto& line_cks = lines_cks.emplace_back(line_mks.size());
+        for (size_t i = 0; i < line_mks.size(); ++i){
+            get_coords(line_cks[i], line_mks[i], alpha, params.h, params.r0);
+        }
+    }
+    return lines_cks;
+}
+
 template<oct::MHD Physics, typename KerrCoordSys>
 int template_main(std::ostream& out, const oct::bhac::DatFileReader& reader, const InParams& params){
 
-    // ----- Interpolate 3D data -----
+    // --------- Interpolate 3D data ---------
     std::unique_ptr<oct::bhac::BhacInterp<Physics>> bhac_interp;
     perform_heavy_block([&](){
         bhac_interp = std::make_unique<oct::bhac::BhacInterp<Physics>>(reader, params.h, params.r0, true);
     }, "Interpolating 3D data", "Interpolation complete", std::cout);
 
-
-    // ------ Integrate trajectory ------
+    // --------- Integrate trajectory --------
 
     Pusher<KerrCoordSys> pusher = get_pusher<Physics, KerrCoordSys>(*bhac_interp, params, reader.spin());
     integrate<KerrCoordSys>(out, pusher, params, reader.spin());
+
+    // -------- Integrate streamlines --------
+
+    write_streamlines(out, integrate_streamlines<Physics>(*bhac_interp, params, reader.spin()));
 
     return 0;
 }

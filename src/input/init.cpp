@@ -39,9 +39,59 @@ bool non_negative(const Real x){
 }
 
 // A 3-vector parameter, `name` naming it in the error message
-std::array<Real, 3> vector3(const std::vector<Real>& v, const std::string& source, const std::string& name){
+template<typename T>
+std::array<T, 3> vector3(const std::vector<T>& v, const std::string& source, const std::string& name){
     require(v.size() == 3, source, name + " must have 3 entries, got " + std::to_string(v.size()));
     return {v[0], v[1], v[2]};
+}
+
+// The parameters of the ode solver of [section], validated. A literal, as ParameterInput takes no other keys
+template<size_t N>
+SolverParams read_solver(ParameterInput& pin, const std::string& source, const char (&section)[N]){
+    SolverParams p;
+    const std::string prefix = std::string(section) + ".";
+    p.method = pin.get<std::string>({section, "method"});
+
+    try{
+        const ode::Steppers::Id id = ode::Steppers::getID(p.method);
+        p.fixed_step = id == ode::Steppers::id<ode::tags::Euler> || id == ode::Steppers::id<ode::tags::RK4>;
+    }
+    catch (const std::invalid_argument& err){
+        throw std::invalid_argument(source + ": " + prefix + "method: " + err.what());
+    }
+
+    if (p.fixed_step){
+        // Checked with contains(), which does not mark them as used, so that they are reported here
+        // as meaningless for this method, rather than by check_unused() as unknown parameters
+        const ParameterInput::KeyPath adaptive_only[] = {
+            {section, "rtol"}, {section, "atol"}, {section, "min_step"}, {section, "max_step"},};
+        std::string given;
+        for (const auto& key : adaptive_only){
+            if (pin.contains(key)){
+                given += (given.empty() ? "" : ", ") + key.str();
+            }
+        }
+        require(given.empty(), source, given + " cannot be given for the fixed-step method " + p.method);
+
+        p.first_step = pin.get<Real>({section, "first_step"}); // the step of the method
+        require(positive(p.first_step), source,
+                prefix + "first_step, the step of " + p.method + ", must be finite and positive, got " + str(p.first_step));
+    } else {
+        p.rtol = pin.get<Real>({section, "rtol"});
+        p.atol = pin.get<Real>({section, "atol"});
+        p.min_step = pin.get_or_add<Real>({section, "min_step"}, 0.0);
+        p.max_step = pin.get_or_add<Real>({section, "max_step"}, 0.0);
+        p.first_step = pin.get_or_add<Real>({section, "first_step"}, 0.0);
+
+        require(positive(p.rtol), source, prefix + "rtol must be finite and positive, got " + str(p.rtol));
+        require(non_negative(p.atol), source, prefix + "atol must be finite and non-negative, got " + str(p.atol));
+        require(non_negative(p.min_step), source, prefix + "min_step must be finite and non-negative, got " + str(p.min_step));
+        require(non_negative(p.max_step), source, prefix + "max_step must be finite and non-negative (0: no maximum), got " + str(p.max_step));
+        require(p.max_step == 0 || p.max_step >= p.min_step, source,
+                prefix + "max_step must be at least min_step, got " + str(p.max_step) + " < " + str(p.min_step));
+        require(non_negative(p.first_step), source, prefix + "first_step must be finite and non-negative (0: automatic), got " + str(p.first_step));
+    }
+    return p;
 }
 
 } // namespace
@@ -72,46 +122,14 @@ oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath)
 
     // ----- [integration] -----
     p.kerr_coords = pin.get<std::string>({"integration", "coordinates"});
-    p.method = pin.get<std::string>({"integration", "method"});
-
-    try{
-        const ode::Steppers::Id id = ode::Steppers::getID(p.method);
-        p.fixed_step = id == ode::Steppers::id<ode::tags::Euler> || id == ode::Steppers::id<ode::tags::RK4>;
-    }
-    catch (const std::invalid_argument& err){
-        throw std::invalid_argument(source + ": integration.method: " + err.what());
-    }
-
-    if (p.fixed_step){
-        // Checked with contains(), which does not mark them as used, so that they are reported here
-        // as meaningless for this method, rather than by check_unused() as unknown parameters
-        const ParameterInput::KeyPath adaptive_only[] = {
-            {"integration", "rtol"}, {"integration", "atol"}, {"integration", "min_step"}, {"integration", "max_step"},};
-        std::string given;
-        for (const auto& key : adaptive_only){
-            if (pin.contains(key)){
-                given += (given.empty() ? "" : ", ") + key.str();
-            }
-        }
-        require(given.empty(), source, given + " cannot be given for the fixed-step method " + p.method);
-
-        p.first_step = pin.get<Real>({"integration", "first_step"}); // the step of the method
-    }else{
-        p.rtol = pin.get<Real>({"integration", "rtol"});
-        p.atol = pin.get<Real>({"integration", "atol"});
-        p.min_step = pin.get_or_add<Real>({"integration", "min_step"}, 0.0);
-        p.max_step = pin.get_or_add<Real>({"integration", "max_step"}, 0.0);
-        p.first_step = pin.get_or_add<Real>({"integration", "first_step"}, 0.0);
-    }
-
+    p.solver = read_solver(pin, source, "integration");
     p.step_count = pin.get<size_t>({"integration", "step_count"}); // a negative value cannot be read as size_t
     p.time = pin.get<Real>({"integration", "time"});
     p.r_min = pin.get_or_add<Real>({"integration", "r_min"}, geom::adm::event_horizon(reader.spin()));
 
-    const Real smax = reader.grid()->xmax()[0];
-    const Real rmax = p.r0 + exp(smax);
-    p.r_max = pin.get_or_add<Real>({"integration", "r_max"}, rmax);
-
+    const Real grid_r_min = p.r0 + exp(reader.grid()->xmin()[0]);
+    const Real grid_r_max = p.r0 + exp(reader.grid()->xmax()[0]);
+    p.r_max = pin.get_or_add<Real>({"integration", "r_max"}, grid_r_max);
 
     // ----- [physics] -----
     p.q_over_m = pin.get<Real>({"physics", "q_over_m"});
@@ -122,6 +140,16 @@ oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath)
     // ----- [particle] -----
     p.position = vector3(pin.get<std::vector<Real>>({"particle", "position"}), source, "particle.position");
     p.velocity = vector3(pin.get<std::vector<Real>>({"particle", "velocity"}), source, "particle.velocity");
+
+    // ----- [streamlines] -----
+    StreamlineParams& lines = p.streamlines;
+    lines.grid = vector3(pin.get<std::vector<int>>({"streamlines", "grid"}), source, "streamlines.grid");
+    lines.r_min = pin.get_or_add<Real>({"streamlines", "r_min"}, grid_r_min);
+    lines.r_max = pin.get_or_add<Real>({"streamlines", "r_max"}, grid_r_max);
+    lines.min_length = pin.get<Real>({"streamlines", "min_length"});
+    lines.max_length = pin.get<Real>({"streamlines", "max_length"});
+    lines.ds = pin.get<Real>({"streamlines", "ds"});
+    lines.solver = read_solver(pin, source, "streamlines");
 
     // ============ Validation ============
 
@@ -140,20 +168,6 @@ oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath)
 
     require(p.kerr_coords == "mks" || p.kerr_coords == "sks" || p.kerr_coords == "cks", source,
             "integration.coordinates must be mks, sks or cks, got '" + p.kerr_coords + "'");
-
-    if (p.fixed_step){
-        require(positive(p.first_step), source,
-                "integration.first_step, the step of " + p.method + ", must be finite and positive, got " + str(p.first_step));
-    }
-    else{
-        require(positive(p.rtol), source, "integration.rtol must be finite and positive, got " + str(p.rtol));
-        require(non_negative(p.atol), source, "integration.atol must be finite and non-negative, got " + str(p.atol));
-        require(non_negative(p.min_step), source, "integration.min_step must be finite and non-negative, got " + str(p.min_step));
-        require(non_negative(p.max_step), source, "integration.max_step must be finite and non-negative (0: no maximum), got " + str(p.max_step));
-        require(p.max_step == 0 || p.max_step >= p.min_step, source,
-                "integration.max_step must be at least min_step, got " + str(p.max_step) + " < " + str(p.min_step));
-        require(non_negative(p.first_step), source, "integration.first_step must be finite and non-negative (0: automatic), got " + str(p.first_step));
-    }
 
     require(p.step_count >= 2, source, "integration.step_count, the number of stored samples including the initial and the final one, must be at least 2, got " + std::to_string(p.step_count));
     require(positive(p.time), source, "integration.time must be finite and positive, got " + str(p.time));
@@ -182,6 +196,19 @@ oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath)
 
     require(p.r_min > 0, source, "integration.r_min must be positive");
     require(p.r_max > p.r_min, source, "integration.r_max must be greater than integration.r_min");
+
+    for (const int n : lines.grid){
+        require(n >= 2, source, "streamlines.grid entries must be at least 2, got " + std::to_string(n));
+    }
+    require(lines.r_min >= grid_r_min && lines.r_max <= grid_r_max && lines.r_min < lines.r_max, source,
+            "streamlines.r_min < streamlines.r_max is required, both in the grid, [" + str(grid_r_min) + ", " + str(grid_r_max)
+            + "], got " + str(lines.r_min) + " and " + str(lines.r_max));
+    require(non_negative(lines.min_length), source, "streamlines.min_length must be finite and non-negative, got " + str(lines.min_length));
+    require(positive(lines.ds), source, "streamlines.ds must be finite and positive, got " + str(lines.ds));
+    require(std::isfinite(lines.max_length) && lines.max_length > lines.ds, source,
+            "streamlines.max_length must be finite and greater than streamlines.ds, got " + str(lines.max_length));
+    require(lines.min_length < 2*lines.max_length, source,
+            "streamlines.min_length must be less than 2*max_length, the longest a line can be, got " + str(lines.min_length));
 
     pin.check_unused();
 
