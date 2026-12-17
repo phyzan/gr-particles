@@ -86,4 +86,23 @@ v^i &= u^i/\Gamma
 
 In ideal MHD the electric field is $`E_i = -\epsilon_{ijk}\,v_\mathrm{fluid}^j B^k`$. It is computed at the particle from the interpolated $v_\mathrm{fluid}^i$ and $B^i$, so that $E_i B^i = 0$ there as well.
 
-> TODO: units and normalization of `q_over_m`.
+## Units
+
+Everything is in the code units of BHAC: $G = c = M = 1$, so lengths are in $GM/c^2$ and times in $GM/c^3$. The magnetic field absorbs a factor $1/\sqrt{4\pi}$, so that $b^2/2$ is the magnetic pressure, and the fields are used as BHAC stores them.
+
+`q_over_m` is therefore dimensionless, and it carries the sign of the charge. Ideal GRMHD is scale-free, so the snapshot alone does not fix it: a physical particle needs a mass $M$ and a density unit $\rho_\mathrm{unit}$ (in g/cm³), the density that a code density of 1 stands for. With $q/m$ in Gaussian units (esu/g),
+
+```math
+\left(\frac{q}{m}\right)_\mathrm{code} = \frac{q}{m}\,\frac{GM}{c^3}\,\sqrt{4\pi\rho_\mathrm{unit}}
+```
+
+which is the gyrofrequency in the field $B_\mathrm{unit} = c\sqrt{4\pi\rho_\mathrm{unit}}$, in units of $c^3/GM$. For electrons around Sgr A* ($M = 4.1\times10^6\,M_\odot$) with $\rho_\mathrm{unit} = 10^{-17}$ g/cm³, for example, it is about $-1.2\times10^{11}$.
+
+## Choosing `q_over_m`
+
+Ideal MHD is the limit $q/m \to \infty$. As $|q/m|$ grows, a particle moves across the field with the fluid (its $E\times B$ drift equals the fluid's perpendicular velocity) and falls along the field under gravity. It does not feel the pressure of the fluid, so along the field it does not follow the fluid.
+
+- **To mimic the fluid:** the exact value does not matter, as long as the gyroradius $u_\perp/(|q/m|\,B)$ is much smaller than a cell. Increase $|q/m|$ until the trajectory stops changing.
+- **To model a physical species in a given source:** use the formula above.
+
+The integrator resolves every gyration, so the cost grows roughly linearly with $|q/m|$, and physical values are out of reach. That limit needs guiding-centre equations, which remove the gyration.

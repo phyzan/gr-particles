@@ -1,0 +1,69 @@
+# TODO
+
+Roughly in dependency order: ghost cells → finite differences → guiding-centre pusher. The other sections are independent.
+
+## Ghost cells
+
+Each block is stored without its neighbours' data, so the interpolation clamps its stencil inside the block (`fill_weight` in [Octree.cpp](src/interp/Octree.cpp)): within half a cell of a block face, cell-centred fields are held at their edge value. This affects every interpolated field now, for the particles and the field lines, and finite differences need the neighbours too.
+
+- Pad each block with ghost cells, filled from its neighbours:
+  - same AMR level: copy,
+  - finer neighbour: average its cells (restriction),
+  - coarser neighbour: interpolate (prolongation).
+- Layers: one for interpolation, two for central differences computed at runtime (the stencil around a particle spans 4 cells).
+- Memory: a block of $n^3$ cells grows to $(n + 2g)^3$ with $g$ layers.
+- Edges of the domain:
+  - $\phi$: periodic (the grid spans $2\pi$), the neighbours wrap around.
+  - $\vartheta$ (polar axis): the neighbour across the axis is at $\phi + \pi$, and the $\vartheta$-components of vectors and covectors change sign.
+  - Inner and outer radius: no neighbour. The interpolation stays clamped, and differences are one-sided.
+
+## Finite differences
+
+Derivatives of the raw data, for any field: scalar, vector or pseudo-vector, cell- or face-centred. First use: $\partial_i B^j$ for the [guiding-centre pusher](#guiding-centre-pusher).
+
+- Inside a block: central differences.
+- At a block face the stencil reaches into the neighbouring block. Either use the [ghost cells](#ghost-cells), or one-sided stencils, which need none. One-sided stencils are second order as well, but the two blocks at a face each estimate the derivative on their own, so it jumps slightly across the face.
+- At the inner and outer radius: one-sided stencils in any case.
+
+Second-order one-sided stencils, for a block of $n \ge 3$ cells:
+
+```math
+\text{lower edge: } \frac{-3f_0 + 4f_1 - f_2}{2\,\Delta x}, \qquad \text{upper edge: } \frac{3f_{n-1} - 4f_{n-2} + f_{n-3}}{2\,\Delta x}
+```
+
+Runtime or precomputed, possibly a runtime option:
+
+- At runtime, from the padded data: no extra memory, and a 4×4×4 stencil per component around the particle.
+- Precomputed once, into extra fields: one per component and direction (9 for a vector, 3 for a scalar), each with its own ghost layer.
+
+Both give the same values, since the differences and the trilinear weights are linear: the choice is only memory against speed.
+
+## Guiding-centre pusher
+
+For large $|q/m|$, where resolving every gyration is too expensive (see [Choosing `q_over_m`](README.md#choosing-q_over_m)), integrate the guiding centre instead of the full orbit. It is a new right-hand side for the same solvers and events, not a new integrator.
+
+- State: $(X^i, u_\parallel)$, in a new state type and system descriptor. The magnetic moment $\mu$ is a constant parameter.
+- Right-hand side: $dX^i/dt$ is the motion along $\hat b$, plus the $E\times B$ drift and the gradient, curvature and gravitational drifts. $du_\parallel/dt$ is gravity along $\hat b$ plus the mirror force. For the equations in GR, see e.g. Bacchini et al. 2020 (ApJS).
+- Field derivatives: build $|B|$, $\hat b$, $\nabla|B|$ and the curvature $\hat b\cdot\nabla\hat b$ in the right-hand side, from $\partial_i B^j$ ([finite differences](#finite-differences)) and the analytic derivatives of the metric, rather than differencing $|B|$ on the grid.
+- Initial conditions: convert the particle's $(x^i, u_i)$ to $(X^i, u_\parallel, \mu)$.
+- Validity: an event that stops the run, or switches to the full orbit, where $r_L/L$ is no longer small, e.g. at current sheets, where the field is weak or reverses.
+- Validation: compare with full orbits at increasing $|q/m|$, which should converge to the guiding-centre motion.
+
+## Particles and field lines
+
+- Initial velocity from the fluid, for runs that mimic it: an option such as `velocity = "fluid"` in `[particle]`. Then $u_i = \Gamma\,\gamma_{ij}v^j$, with $v^i$ interpolated at the initial position and $\Gamma = 1/\sqrt{1 - \gamma_{ij}v^iv^j}$, converted from MKS to the integration coordinates.
+- Many particles: replace the single `[particle]` with many, their initial conditions drawn from a random seed.
+- Many field lines: seed them the same way, from a separate seed. Now they start on the regular grid of `[streamlines] grid`.
+- Integrate in parallel, and write the output thread-safely, e.g. with a mutex around each write.
+- Output format and [plot.py](plot.py): several trajectories. `read_output` now expects exactly one.
+
+## Fields
+
+- Analytical EM fields: trajectories in fields given by formulas, with no grid or boundaries, e.g. the Wald solution (a uniform field around Kerr). They plug into the right-hand side as another field getter, and are useful to validate the pushers.
+- Time-dependent fields: the fields come from a single snapshot, and the right-hand side ignores $t$ ([odesys.hpp](src/pusher/odesys.hpp)). Allow fields that depend on $t$, e.g. interpolated in time between consecutive snapshots.
+
+## Smaller items
+
+- `get_vector_field` ([streamlines.hpp](src/integrate/streamlines.hpp)): take the finite-difference scale as one `Real`, filled into every component. As `Coordinates`, a missing component silently becomes 0, and the run aborts with "The scale of the state must be positive across all elements".
+- README: write the "scope, status and limitations" section.
+- Performance: the data layout of the interpolation, for cache locality. See the TODO comments in [BhacInterp.hpp](src/interp/BhacInterp.hpp) and [Octree.cpp](src/interp/Octree.cpp).
