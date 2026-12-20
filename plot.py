@@ -235,7 +235,7 @@ def main(path: str, lim: float | None = None, html: str | None = None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Plots the particle trajectory and the magnetic field lines")
-    parser.add_argument("path", nargs="?", default="here.csv", help="the output file of gr-particles")
+    parser.add_argument("path", help="the output file of gr-particles")
     parser.add_argument("--lim", type=float, help="draw only the box [-lim, lim]^3, in units of M")
     parser.add_argument("--html", metavar="FILE", help="save an interactive plot in this .html file, to open in a browser (needs plotly)")
     args = parser.parse_args()
