@@ -24,7 +24,7 @@ size_t detail::StringHash::operator()(std::string_view sv) const noexcept {
 
 // ========================== TopologicalGroup ==========================
 
-TopologicalGroup::TopologicalGroup(OrderedFieldMap fields, IndexType topology, std::array<int, 3> meshblock, size_t leaf_count) : field_map_(std::move(fields)), topology_(topology) {
+TopologicalGroup::TopologicalGroup(NameList fields, IndexType topology, std::array<int, 3> meshblock, size_t leaf_count) : field_map_(std::move(fields)), topology_(topology) {
     const auto& mb = meshblock;
     const auto& tp = topology_;
     values_.resize(mb[0] + tp[0], mb[1] + tp[1], mb[2] + tp[2], this->nvars(), leaf_count);
@@ -228,7 +228,7 @@ bool OctreeInterp::interp_all(Real* out, const std::array<Real, 3> coords) const
         
         field_pool_.per_topology([&](
             IndexType topology,
-            const OrderedFieldMap& /*fields*/,
+            const NameList& /*fields*/,
             const std::vector<size_t>& glob_idx,
             const TopologicalGroup& group){
                 // The stencil and the weights depend only on the topology, so the whole group shares them
@@ -275,7 +275,7 @@ size_t OctreeInterp::nvars() const {
     return field_pool_.size();
 }
 
-const NameList& OctreeInterp::fields() const {
+const StringList& OctreeInterp::fields() const {
     return field_pool_.names();
 }
 

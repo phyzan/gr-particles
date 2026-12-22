@@ -13,7 +13,6 @@
 namespace oct{
 
 
-
 struct Leaf{
     int amr_lvl; // 0...max_lvl (e.g. 0...2 for mxnest = 3, where mxnext = 1 means no AMR)
     std::array<int, 3> block_idx; // 0-based, converted from BHAC's 1-based
@@ -29,47 +28,14 @@ struct Node{
 };
 
 
-class OrderedFieldMap{
-public:
-
-    OrderedFieldMap() = default;
-
-    size_t size() const {
-        return names_.size();
-    }
-
-    const NameList& names() const {return names_;}
-
-    void add_name(std::string name){
-        if (var_map_.contains(name)){
-            throw DublicateFieldError("Duplicate field name '" + name + "'");
-        }
-        var_map_.emplace(name, this->size());
-        names_.push_back(std::move(name));
-    }
-
-    size_t get_idx(std::string_view name) const {
-        auto it = var_map_.find(name);
-        if (it == var_map_.end()){
-            throw std::out_of_range("Unknown variable: " + std::string(name));
-        }
-        return it->second;
-    }
-
-private:
-    detail::StringMap var_map_; // local_map[name] = idx, the idx-th name added
-    NameList names_; // names[idx] = str, the reverse map
-};
-
-
 class TopologicalGroup{
 public:
-    TopologicalGroup(OrderedFieldMap fields, IndexType topology, std::array<int, 3> meshblock, size_t leaf_count);
+    TopologicalGroup(NameList fields, IndexType topology, std::array<int, 3> meshblock, size_t leaf_count);
 
     // Valid for the lifetime of the group. OctreeInterp allocates each group only once
     FView5D<const Real> values() const LIFETIMEBOUND;
     FView4D<const Real> values(int leaf) const LIFETIMEBOUND;
-    const NameList&     names() const;
+    const StringList&     names() const;
     IndexType           topology() const;
     int                 field_idx(std::string_view name) const;
     size_t              nvars() const;
@@ -79,7 +45,7 @@ public:
     FView4D<Real> values(int leaf) LIFETIMEBOUND;
 
 private:
-    OrderedFieldMap field_map_; // maps field names to their index (and reversely), where the index depends on the order the field name was appended.
+    NameList field_map_; // maps field names to their index (and reversely), where the index depends on the order the field name was appended.
 
     IndexType topology_; // ID of the TopologicalGroup
     FArray5D<Real> values_{}; // values(i, j, k, var, leaf) = Real
@@ -211,7 +177,7 @@ public:
         names_.push_back(std::move(name));
     }
     
-    // call(IndexType, OrderedFieldMap, const std::vector<size_t>& global_order_per_field, extra_per_topology_containers)
+    // call(IndexType, NameList, const std::vector<size_t>& global_order_per_field, extra_per_topology_containers)
     template<typename Callable, typename... PerTopology>
     void per_topology(Callable&& call, PerTopology&&... array) const {
         for (size_t i = 0; i < field_maps_.size(); ++i){
@@ -223,18 +189,18 @@ public:
         return names_.size();
     }
 
-    const NameList& names() const {
+    const StringList& names() const {
         return names_;
     }
     
 private:
     // ------- Data per topology type -------
     std::vector<IndexType> index_types_;
-    std::vector<OrderedFieldMap> field_maps_;
+    std::vector<NameList> field_maps_;
     std::vector<std::vector<size_t>> glob_idx_; // glob_idx_[topology][local_idx] = global_idx
 
     // --------- Register-order dependent data from all TP types --------
-    NameList names_; // All fields from all topological types, in the order they were added
+    StringList names_; // All fields from all topological types, in the order they were added
 };
 
 
@@ -247,7 +213,7 @@ public:
         const size_t leaf_count = this->grid()->leaves().size();
 
         field_pool_.per_topology(
-            [&](const IndexType& topology, OrderedFieldMap field_map, const auto& /**/){
+            [&](const IndexType& topology, NameList field_map, const auto& /**/){
                 // appending a new TopologicalGroup,
                 // each one requiring large memory allocation
                 data_.emplace_back(std::move(field_map), topology, mb, leaf_count);
@@ -269,7 +235,7 @@ public:
 
     size_t nvars() const;
 
-    const NameList& fields() const;
+    const StringList& fields() const;
 
     const TopologicalGroup* find_group(IndexType topology) const;
 

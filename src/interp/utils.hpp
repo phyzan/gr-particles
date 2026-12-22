@@ -45,7 +45,7 @@ private:
     std::array<uint8_t, 3> data_;
 };
 
-using NameList = std::vector<std::string>;
+using StringList = std::vector<std::string>;
 
 XDIFF_USING_MATH
 
@@ -90,6 +90,38 @@ using StringMap = std::unordered_map<std::string, size_t, StringHash, std::equal
 class DublicateFieldError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
+};
+
+class NameList{
+public:
+
+    NameList() = default;
+
+    size_t size() const {
+        return names_.size();
+    }
+
+    const StringList& names() const {return names_;}
+
+    void add_name(std::string name){
+        if (var_map_.contains(name)){
+            throw DublicateFieldError("Duplicate field name '" + name + "'");
+        }
+        var_map_.emplace(name, this->size());
+        names_.push_back(std::move(name));
+    }
+
+    size_t get_idx(std::string_view name) const {
+        auto it = var_map_.find(name);
+        if (it == var_map_.end()){
+            throw std::out_of_range("Unknown variable: " + std::string(name));
+        }
+        return it->second;
+    }
+
+private:
+    detail::StringMap var_map_; // local_map[name] = idx, the idx-th name added
+    StringList names_; // names[idx] = str, the reverse map
 };
 
 } // namespace oct
