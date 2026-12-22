@@ -2,6 +2,7 @@
 
 #include "interp/BhacInterp.hpp"
 #include "interp/em_interp.hpp"
+#include "interp/utils.hpp"
 #include <array>
 #include <cstddef>
 #include <string>
@@ -59,6 +60,8 @@ The run's parameters, as read_parameters() reads them from a TOML file:
     max_step = 0.0
     first_step = 0.0
 */
+
+using oct::Real;
 
 // The parameters of an ode solver, the same in every section that has one
 struct SolverParams{

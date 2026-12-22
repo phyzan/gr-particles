@@ -1,5 +1,6 @@
 #include "interp/BhacInterp.hpp"
 #include "diffeo/spacetimes/KerrBlackHole.hpp"
+#include "interp/Octree.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -225,12 +226,11 @@ bool DatFileReader::has_correct_shape(const FView3D<Real>& view) const {
 
 template<MHD Physics>
 BhacInterp<Physics>::BhacInterp(const DatFileReader& reader, const Real mks_h, const Real mks_r0, const bool em_fields_only)
-    : Base(
-    reader.grid(),
-    geom::adm::KerrMKS3D<Real>{
-        {}, // NOLINT
-        reader.spin(), mks_h, mks_r0,}),
+    : Base({
+        {}, reader.spin(), mks_h, mks_r0,}),
     mks_h_(mks_h), mks_r0_(mks_r0), rh_(adm::event_horizon(reader.spin())) {
+
+    FieldPool pool = this->init_pool();
 
     if (!(std::abs(mks_h) < 1)){
         throw std::domain_error("The MKS parameter h must satisfy |h| < 1");
@@ -246,20 +246,22 @@ BhacInterp<Physics>::BhacInterp(const DatFileReader& reader, const Real mks_h, c
     if (!em_fields_only){
         for (const std::string& name : reader.wnames()){
             if (!is_em_field(name)){ // B and E have already been added
-                this->tree_->add_field(stored_name(name), {0, 0, 0});
+                pool.add_field(stored_name(name), {0, 0, 0});
                 extra.push_back(name);
             }
         }
         for (const char* prim : {"lfac", "rho", "p"}){
             if (!reader.has_cell_centered(prim)){
-                this->tree_->add_field(prim, {0, 0, 0});
+                pool.add_field(prim, {0, 0, 0});
             }
         }
         for (int s = 0; s < 3 && reader.has_staggered_bfield(); ++s){
-            this->tree_->add_field(staggered_name(s), face_topology(s));
+            pool.add_field(staggered_name(s), face_topology(s));
         }
     }
-    this->tree_->allocate_data();
+    
+    // Construct the tree
+    this->tree_ = std::make_shared<OctreeInterp>(reader.grid(), std::move(pool));
 
     // ---------------- Read the fields --------------------
     for (const char* name : {"b1", "b2", "b3"}){
@@ -347,14 +349,14 @@ IndexType BhacInterp<Physics>::face_topology(const int s){
 }
 
 template<MHD Physics>
-int BhacInterp<Physics>::cell_var_idx(const std::string& stored) const {
-    return this->tree_->find_group({0, 0, 0})->var_idx(stored);
+int BhacInterp<Physics>::cell_field_idx(const std::string& stored) const {
+    return this->tree_->find_group({0, 0, 0})->field_idx(stored);
 }
 
 template<MHD Physics>
 void BhacInterp<Physics>::load(const DatFileReader& reader, const std::string& name, const std::string& stored){
     FView5D<Real> values = this->tree_->values({0, 0, 0});
-    const int q = this->cell_var_idx(stored);
+    const int q = this->cell_field_idx(stored);
     reader.fill_cell_centered(
         [&](const int i, const int j, const int k, const int l) -> Real& {
             return values(i, j, k, q, l);
@@ -367,7 +369,7 @@ void BhacInterp<Physics>::load_staggered_bfield(const DatFileReader& reader){
     std::array<FView5D<Real>, 3> values{this->tree_->values(face_topology(0)), this->tree_->values(face_topology(1)), this->tree_->values(face_topology(2))};
     std::array<int, 3> q;
     for (int s = 0; s < 3; ++s){
-        q[s] = this->tree_->find_group(face_topology(s))->var_idx(staggered_name(s));
+        q[s] = this->tree_->find_group(face_topology(s))->field_idx(staggered_name(s));
     }
     reader.fill_staggered_bfield([&](const int i, const int j, const int k, const int l, const int s) -> Real& {
         return values[s](i, j, k, q[s], l);
@@ -438,10 +440,10 @@ void BhacInterp<Physics>::fill_primitives(const DatFileReader& reader, const FAr
     const bool has_lfac = reader.has_cell_centered("lfac");
     const bool has_rho = reader.has_cell_centered("rho");
     const bool has_p = reader.has_cell_centered("p");
-    const int d_idx = this->cell_var_idx("d");
-    const int lfac_idx = this->cell_var_idx("lfac");
-    const int rho_idx = this->cell_var_idx("rho");
-    const int p_idx = this->cell_var_idx("p");
+    const int d_idx = this->cell_field_idx("d");
+    const int lfac_idx = this->cell_field_idx("lfac");
+    const int rho_idx = this->cell_field_idx("rho");
+    const int p_idx = this->cell_field_idx("p");
     constexpr size_t v_idx = Base::V_FIELD_IDX();
     constexpr Idx<0> ii; constexpr Idx<1> jj;
 

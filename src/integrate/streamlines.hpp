@@ -32,6 +32,8 @@ over the flow line.
 #include <diffeo/diffeo.hpp>
 #include <utility>
 
+using oct::Real;
+
 template<typename CoordSys>
 using LineSD = StreamLineDescriptor<CoordSys>;
 

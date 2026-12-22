@@ -28,6 +28,13 @@ public:
 
     EMInterpolator() = delete;
 
+    EMInterpolator(std::shared_ptr<Grid> grid, MetricType metric) : metric_(std::move(metric)) {
+        FieldPool pool = this->init_pool();
+
+        // Construct the oct-tree
+        this->tree_ = std::make_shared<OctreeInterp>(std::move(grid), std::move(pool));
+    }
+
     static constexpr size_t B_FIELD_IDX() {
         return 0;
     }
@@ -39,23 +46,6 @@ public:
     // The electric field is not stored in ideal MHD
     static constexpr size_t E_FIELD_IDX() requires (Physics == MHD::Resistive) {
         return 6;
-    }
-
-    EMInterpolator(std::shared_ptr<Grid> grid, MetricType metric) : tree_(std::make_shared<OctreeInterp>(std::move(grid))), metric_(std::move(metric)) {
-        // ---------- Load necessary cell-centered fields ----------
-        this->tree_->add_field("b^1", {0, 0, 0});
-        this->tree_->add_field("b^2", {0, 0, 0});
-        this->tree_->add_field("b^3", {0, 0, 0});
-        this->tree_->add_field("v^1", {0, 0, 0});
-        this->tree_->add_field("v^2", {0, 0, 0});
-        this->tree_->add_field("v^3", {0, 0, 0});
-        // ----------------------------------------------------------
-
-        if constexpr (Physics == MHD::Resistive) {
-            this->tree_->add_field("e_1", {0, 0, 0});
-            this->tree_->add_field("e_2", {0, 0, 0});
-            this->tree_->add_field("e_3", {0, 0, 0});
-        }
     }
 
     /// @brief The octree with the fields, read-only: copies of an EMInterpolator share it, and interp_both()
@@ -79,7 +69,33 @@ public:
     bool interp_requested(std::array<Real, N>& out, const Coordinates<CoordSys, Real>& x, std::array<size_t, N> offsets) const;
 
 protected:
+
+    // Initialize the metric only, to customize the tree initialization
+    EMInterpolator(MetricType metric) : metric_(std::move(metric)) {}
+
+    FieldPool init_pool() const {
+        FieldPool pool;
+        // ---------- Load necessary cell-centered fields ----------
+        pool.add_field("b^1", {0, 0, 0});
+        pool.add_field("b^2", {0, 0, 0});
+        pool.add_field("b^3", {0, 0, 0});
+        pool.add_field("v^1", {0, 0, 0});
+        pool.add_field("v^2", {0, 0, 0});
+        pool.add_field("v^3", {0, 0, 0});
+        // ----------------------------------------------------------
+
+        if constexpr (Physics == MHD::Resistive) {
+            pool.add_field("e_1", {0, 0, 0});
+            pool.add_field("e_2", {0, 0, 0});
+            pool.add_field("e_3", {0, 0, 0});
+        }
+
+        return pool;
+    }
+
     std::shared_ptr<oct::OctreeInterp> tree_;
+
+private:
     MetricType metric_{};
 };
 

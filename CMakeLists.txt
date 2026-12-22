@@ -25,6 +25,10 @@ set(GR_PARTICLES_SOURCES
     src/output/output.cpp
 )
 
+# Independent of the build type, so they combine with any of them
+option(GR_PARTICLES_ASSERTS "Keep assert() enabled in optimized builds" OFF)
+option(GR_PARTICLES_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
 # With the flags odecraft compiles odecraft::crafted with. DEBUG is odecraft's option
 function(gr_particles_compile_flags target)
     target_compile_options(${target} PRIVATE
@@ -44,6 +48,19 @@ function(gr_particles_compile_flags target)
         if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
             target_compile_options(${target} PRIVATE -finline-functions -finline-limit=10000)
         endif()
+    endif()
+
+    # Comes after the -DNDEBUG above (and the build type's own), and the last -D/-U wins
+    if(GR_PARTICLES_ASSERTS)
+        target_compile_options(${target} PRIVATE -UNDEBUG)
+    endif()
+
+    # -g after the -g0 of optimized builds, for readable sanitizer stack traces
+    if(GR_PARTICLES_SANITIZE)
+        target_compile_options(${target} PRIVATE
+            -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -g
+        )
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
     endif()
 endfunction()
 

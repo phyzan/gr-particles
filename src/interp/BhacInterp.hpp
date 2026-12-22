@@ -140,7 +140,7 @@ private:
     // bs^(s+1) sits on the faces normal to direction s
     static IndexType face_topology(int s);
 
-    int cell_var_idx(const std::string& stored) const;
+    int cell_field_idx(const std::string& stored) const;
 
     // Reads the .dat's cell-centered field `name` into the stored field `stored`
     void load(const DatFileReader& reader, const std::string& name, const std::string& stored);

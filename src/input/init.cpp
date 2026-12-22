@@ -2,6 +2,7 @@
 #include "diffeo/spacetimes/KerrBlackHole.hpp"
 #include "interp/BhacInterp.hpp"
 #include "interp/em_interp.hpp"
+#include "interp/utils.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -16,6 +17,7 @@
 using tome::ParameterInput;
 
 namespace {
+
 
 std::string str(const Real x){
     std::ostringstream out;

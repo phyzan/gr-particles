@@ -2,10 +2,11 @@
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 #include "interp/Octree.hpp"
+#include "interp/utils.hpp"
 
 namespace oct{
 
@@ -23,12 +24,10 @@ size_t detail::StringHash::operator()(std::string_view sv) const noexcept {
 
 // ========================== TopologicalGroup ==========================
 
-TopologicalGroup::TopologicalGroup(IndexType topology) : topology_(topology) {
-    for (int i = 0; i < 3; ++i){
-        if (topology[i] != 0 && topology[i] != 1){
-            throw std::domain_error("The elements in an IndexType must be 0 or 1");
-        }
-    }
+TopologicalGroup::TopologicalGroup(OrderedFieldMap fields, IndexType topology, std::array<int, 3> meshblock, size_t leaf_count) : field_map_(std::move(fields)), topology_(topology) {
+    const auto& mb = meshblock;
+    const auto& tp = topology_;
+    values_.resize(mb[0] + tp[0], mb[1] + tp[1], mb[2] + tp[2], this->nvars(), leaf_count);
 }
 
 FView5D<const Real> TopologicalGroup::values() const {
@@ -40,23 +39,19 @@ FView4D<const Real> TopologicalGroup::values(const int leaf) const {
 }
 
 const std::vector<std::string>& TopologicalGroup::names() const {
-    return names_;
+    return field_map_.names();
 }
 
-const IndexType& TopologicalGroup::topology() const {
+IndexType TopologicalGroup::topology() const {
     return topology_;
 }
 
-int TopologicalGroup::var_idx(std::string_view name) const {
-    auto it = var_map_.find(name);
-    if (it == var_map_.end()){
-        throw std::out_of_range("Unknown variable: " + std::string(name));
-    }
-    return static_cast<int>(it->second);
+int TopologicalGroup::field_idx(std::string_view name) const {
+    return static_cast<int>(field_map_.get_idx(name));
 }
 
 size_t TopologicalGroup::nvars() const {
-    return names_.size();
+    return field_map_.size();
 }
 
 FView5D<Real> TopologicalGroup::values() {
@@ -64,24 +59,10 @@ FView5D<Real> TopologicalGroup::values() {
 }
 
 FView4D<Real> TopologicalGroup::values(const int leaf) {
-    assert((leaf >= 0 && leaf < this->values_.shape(4)) && "Leaf index out of bounds");
+    assert((leaf >= 0 && leaf < static_cast<int>(this->values_.shape(4))) && "Leaf index out of bounds");
     return FView4D<Real>{values_.ptr(0, 0, 0, 0, leaf), values_.shape(0), values_.shape(1), values_.shape(2), values_.shape(3)};
 }
 
-void TopologicalGroup::add_name(std::string name){
-    if (var_map_.contains(name)){
-        throw DublicateFieldError("Duplicate field name '" + name + "'");
-    }
-
-    var_map_.emplace(name, nvars());
-    names_.push_back(std::move(name));
-}
-
-void TopologicalGroup::allocate(const std::array<int, 3> meshblock, size_t leaf_count){
-    const auto& mb = meshblock;
-    const auto& tp = topology_;
-    values_.resize(mb[0] + tp[0], mb[1] + tp[1], mb[2] + tp[2], this->nvars(), leaf_count);
-}
 
 // ================================ Grid ================================
 
@@ -154,7 +135,7 @@ std::array<Real, 3> Grid::coords(const std::array<int, 3>& idx, const Leaf& mesh
     return this->impl_coords(topology, meshblock.xmin, dx, idx);
 }
 
-IndexType Grid::npoints(const IndexType& topology) const {
+std::array<int, 3> Grid::npoints(const IndexType& topology) const {
     return {meshblock_[0] + topology[0], meshblock_[1] + topology[1], meshblock_[2] + topology[2]};
 }
 
@@ -237,7 +218,6 @@ int Grid::build_subtree_impl(const std::vector<int>& is_leaf, size_t& next, int 
 // ============================ OctreeInterp ============================
 
 bool OctreeInterp::interp_all(Real* out, const std::array<Real, 3> coords) const {
-    assert(allocated_ && "interp_all() before allocate_data()");
     const int leaf_idx = grid_->find_leaf(coords);
     if (leaf_idx == -1){
         return false;
@@ -245,28 +225,29 @@ bool OctreeInterp::interp_all(Real* out, const std::array<Real, 3> coords) const
         const Leaf leaf = grid_->leaves()[leaf_idx]; // Cheap to copy
         const std::array<Real, 3> dxl = grid_->dx(leaf.amr_lvl);
         const std::array<int, 3> nx = grid_->meshblock();
-
-        for (size_t g = 0; g < data_.size(); ++g){
-            const TopologicalGroup& group = data_[g];
-            // The stencil and the weights depend only on the topology, so the whole group shares them
-            const IndexType index_type = group.topology();
-            std::array<Real, 8> weight;
-            std::array<std::array<int, 2>, 3> cell = fill_weight(weight, index_type, coords, nx, leaf.xmin, dxl);
-            FView5D<const Real> values = group.values();
-            const std::vector<size_t>& glob_idx = glob_idx_of_group_[g];
-            FView3D<const Real> view3d(nullptr, values.shape(0), values.shape(1), values.shape(2));
-            for (size_t q = 0; q < group.nvars(); ++q){
-                // TODO This might not be very cache-friendly.
-                // Maybe the group.values should be arranged differently
-                view3d.set_data(values.ptr(0, 0, 0, q, leaf_idx));
-                out[glob_idx[q]] = interp_single(view3d, weight, cell);
-            }
-        }
+        
+        field_pool_.per_topology([&](
+            IndexType topology,
+            const OrderedFieldMap& /*fields*/,
+            const std::vector<size_t>& glob_idx,
+            const TopologicalGroup& group){
+                // The stencil and the weights depend only on the topology, so the whole group shares them
+                std::array<Real, 8> weight;
+                std::array<std::array<int, 2>, 3> cell = fill_weight(weight, topology, coords, nx, leaf.xmin, dxl);
+                FView5D<const Real> values = group.values();
+                FView3D<const Real> view3d(nullptr, values.shape(0), values.shape(1), values.shape(2));
+                for (size_t q = 0; q < group.nvars(); ++q){
+                    // TODO This might not be very cache-friendly.
+                    // Maybe the group.values should be arranged differently
+                    view3d.set_data(values.ptr(0, 0, 0, q, leaf_idx));
+                    out[glob_idx[q]] = interp_single(view3d, weight, cell);
+                }
+        }, data_);
         return true;
     }
 }
 
-std::array<std::array<int, 2>, 3> OctreeInterp::fill_weight(std::array<Real, 8>& out, const IndexType& index_type, const std::array<Real, 3>& coords, const std::array<int, 3>& nx, const std::array<Real, 3>& xmin, const std::array<Real, 3> dx) {
+std::array<std::array<int, 2>, 3> OctreeInterp::fill_weight(std::array<Real, 8>& out, const IndexType index_type, const std::array<Real, 3> coords, const std::array<int, 3> nx, const std::array<Real, 3> xmin, const std::array<Real, 3> dx) {
     std::array<std::array<int, 2>, 3> cell; // cell[d] = {lower, upper} index along d
     std::array<Real, 3> w; // weight of the upper index along d
     for (int d = 0; d < 3; ++d){
@@ -291,11 +272,11 @@ const std::shared_ptr<Grid>& OctreeInterp::grid() const {
 }
 
 size_t OctreeInterp::nvars() const {
-    return vars_.size();
+    return field_pool_.size();
 }
 
-const std::vector<std::string>& OctreeInterp::fields() const {
-    return vars_;
+const NameList& OctreeInterp::fields() const {
+    return field_pool_.names();
 }
 
 const TopologicalGroup* OctreeInterp::find_group(IndexType topology) const {
@@ -308,31 +289,22 @@ const TopologicalGroup* OctreeInterp::find_group(IndexType topology) const {
 }
 
 FView5D<Real> OctreeInterp::values(IndexType topology) & {
-    if (!allocated_){
-        throw std::logic_error("values() called before allocate_data()");
-    }
     TopologicalGroup* group = this->try_find_group(topology);
     return group->values();
 }
 
 FView4D<Real> OctreeInterp::values(IndexType topology, int leaf) & {
-    if (!allocated_){
-        throw std::logic_error("values() called before allocate_data()");
-    }
     TopologicalGroup* group = this->try_find_group(topology);
     return group->values(leaf);
 }
 
-bool OctreeInterp::allocated() const {
-    return allocated_;
-}
 
 size_t OctreeInterp::field_idx(std::string_view name) const {
-    const auto iter = std::ranges::find(vars_, name);
-    if (iter == vars_.end()){
-        throw DublicateFieldError("Field with '" + std::string(name) + "'");
+    const auto iter = std::ranges::find(this->fields(), name);
+    if (iter == this->fields().end()){
+        throw std::runtime_error("Field with '" + std::string(name) + "'");
     }
-    return iter - vars_.begin();
+    return iter - this->fields().begin();
 }
 
 const std::vector<TopologicalGroup>& OctreeInterp::data() const {
@@ -347,37 +319,6 @@ Real OctreeInterp::interp_single(FView3D<const Real> values, const std::array<Re
     return res;
 }
 
-void OctreeInterp::allocate_data(){
-    if (allocated_){
-        throw std::logic_error("allocate_data() called twice");
-    }
-    assert(grid_.get() != nullptr && "grid not initialized");
-    std::array<int, 3> mb = this->grid()->meshblock();
-    for (TopologicalGroup& group : data_){
-        group.allocate(mb, this->grid()->leaves().size());
-        group.values().fill(std::numeric_limits<Real>::quiet_NaN());
-    }
-    allocated_ = true;
-}
-
-void OctreeInterp::add_field(std::string name, IndexType topology){
-    if (allocated_){
-        throw std::logic_error("add_field('" + name + "') called after allocate_data()");
-    }
-    // The names must be unique across all groups, not only within the group of `topology`
-    if (std::ranges::find(vars_, name) != vars_.end()){
-        throw DublicateFieldError("Duplicate field name '" + name + "'");
-    }
-    auto group = std::ranges::find(data_, topology, &TopologicalGroup::topology);
-    if (group == data_.end()){
-        group = data_.emplace(data_.end(), topology); // The constructor validates the topology
-        glob_idx_of_group_.emplace_back();
-    }
-    const size_t group_idx = group - data_.begin();
-    group->add_name(name);
-    glob_idx_of_group_[group_idx].push_back(vars_.size());
-    vars_.push_back(std::move(name));
-}
 
 const TopologicalGroup* OctreeInterp::try_find_group(IndexType topology) const {
     if (const auto* group = this->find_group(topology)){

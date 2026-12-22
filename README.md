@@ -63,6 +63,31 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
+The executable is `build/gr-particles-run`. Other configurations, each in its own build directory:
+
+```sh
+# Debug: -O0, full debug info, assertions on
+cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug -j
+
+# Release with assertions on
+cmake -S . -B build-assert -DCMAKE_BUILD_TYPE=Release -DGR_PARTICLES_ASSERTS=ON
+cmake --build build-assert -j
+
+# AddressSanitizer + UndefinedBehaviorSanitizer, on a debug build (assertions on)
+cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DGR_PARTICLES_SANITIZE=ON
+cmake --build build-asan -j
+
+# Sanitizers + assertions on an optimized build: faster, but harder-to-read stack traces
+cmake -S . -B build-asan-release -DCMAKE_BUILD_TYPE=Release -DGR_PARTICLES_ASSERTS=ON -DGR_PARTICLES_SANITIZE=ON
+cmake --build build-asan-release -j
+```
+
+| Option | Default | Effect |
+|---|---|---|
+| `GR_PARTICLES_ASSERTS` | `OFF` | Keeps `assert()` on in optimized builds (always on in `Debug`) |
+| `GR_PARTICLES_SANITIZE` | `OFF` | Compiles and links with `-fsanitize=address,undefined` |
+
 # Equations of motion
 
 The state of a particle is its position $x^i$ and the covariant spatial part $u_i$ of its four-velocity, as functions of the coordinate time $t$. With lapse $\alpha$, shift $\beta^i$ and spatial metric $\gamma_{ij}$,
