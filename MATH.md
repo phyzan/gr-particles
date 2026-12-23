@@ -2,67 +2,48 @@
 
 Units $G = c = 1$, metric signature $(-,+,+,+)$.
 
-## Phase space
+# Introduction
 
-The motion of a test particle in a general-relativistic environment is described in an 8-dimensional phase space of positions and momenta $(x^\mu(\lambda), p^\mu(\lambda))$, where $\lambda$ is a parameter along the worldline. Since a worldline can be parametrized in any way, we fix $\lambda$ to be affine, with $p^\mu = dx^\mu/d\lambda$. Under an external force $F^\mu(x, p)$, the dynamics then follow from a system of 4 coupled second-order equations
-
-```math
-\frac{Dp^\mu}{d\lambda} = F^\mu(x, p)
-```
-
-where $D/d\lambda$ is the covariant derivative along the worldline:
+The motion of a test particle in a general-relativistic environment is described in an 8-dimensional phase space $(x^\mu(\lambda), p^\mu(\lambda))$, where $p^\mu = dx^\mu/d\lambda$ is the kinetic momentum and $\lambda$ parametrizes the worldline. The parametrization is a gauge freedom, which this choice of $p^\mu$ fixes up to a constant shift of $\lambda$. Under an external force $F^\mu(x, p)$, the dynamics are determined by a system of 4 coupled second-order equations
 
 ```math
-\frac{Dp^\mu}{d\lambda} \equiv \frac{dp^\mu}{d\lambda} + \Gamma^\mu{}_{\alpha\beta}\,p^\alpha p^\beta
+\frac{Dp^\mu}{d\lambda} = F^\mu(x, p), \qquad \frac{Dp^\mu}{d\lambda} \equiv \frac{dp^\mu}{d\lambda} + \Gamma^\mu{}_{\alpha\beta}\,p^\alpha p^\beta
 ```
 
-The solutions are subject to the mass-shell condition
+with the mass-shell condition
 
 ```math
 g_{\mu\nu}\,p^\mu p^\nu = -m^2
 ```
 
-If the force is orthogonal to the momentum, $p_\mu F^\mu = 0$ (as the Lorentz force is), then $g_{\mu\nu}p^\mu p^\nu$ is conserved along every solution. The mass-shell condition then only restricts the initial conditions, and the equations of motion preserve it. For $F^\mu = 0$ the equations reduce to the geodesic equation.
-
-## Massive particles
-
-For a timelike trajectory of a massive particle, choose $\lambda = \tau/m$, where $\tau$ is the proper time, and define the four-velocity $u^\mu = dx^\mu/d\tau = p^\mu/m$. The equations of motion become
+Since the metric is covariantly constant,
 
 ```math
-\frac{Du^\mu}{d\tau} = f^\mu(x, u)
+\frac{d}{d\lambda}\left(g_{\mu\nu}\,p^\mu p^\nu\right) = 2\,p_\mu F^\mu
 ```
 
-where $f^\mu(x, u) = F^\mu(x, m u)/m^2$ is the force per unit mass.
+so the equations of motion preserve the mass-shell condition if and only if $p_\mu F^\mu = 0$ on the mass shell. The Lorentz force $F^\mu = q\,F^{\mu\nu}p_\nu$ satisfies this, because the electromagnetic tensor $F^{\mu\nu}$ is antisymmetric. The condition then only restricts the initial conditions. For $F^\mu = 0$ the equations reduce to the geodesic equation.
 
-and the mass-shell condition becomes
+For timelike trajectories of massive particles, $p^\mu = m u^\mu$, where $u^\mu = dx^\mu/d\tau$ is the four-velocity and $\tau$ the proper time. This corresponds to $\lambda = \tau/m$, and the equations of motion and the mass-shell condition become
 
 ```math
-g_{\mu\nu}\,u^\mu u^\nu = -1
+\frac{Du^\mu}{d\tau} = f^\mu(x, u), \qquad g_{\mu\nu}\,u^\mu u^\nu = -1
 ```
 
-## Massless particles
+where $f^\mu(x, u) = F^\mu(x, m u)/m^2$ is the force per unit mass, with $u_\mu f^\mu = 0$.
 
-For a null trajectory of a massless particle ($m = 0$, and no external force), the proper time is not defined, because $d\tau = 0$ along the trajectory. The equations are the geodesic equation in the affine parameter $\lambda$:
+For null trajectories of massless particles ($m = 0$), the proper time is not defined, since $d\tau = 0$ along the trajectory, but $\lambda$ still is. With no external force, the system is simply
 
 ```math
-\frac{Dp^\mu}{d\lambda} = 0
+\frac{Dp^\mu}{d\lambda} = 0, \qquad g_{\mu\nu}\,p^\mu p^\nu = 0
 ```
 
-with the condition
+In both cases, the 8 variables are not independent. The mass-shell condition removes one of them. Another one is removed because the system is autonomous: the solutions of an $n$-dimensional system $\dot y = h(y)$ trace curves in phase space, and the parameter only labels the points along them. Wherever $h_n \neq 0$, the component $y_n$ is monotonic along the curve and can take the place of the parameter, which leaves $n - 1$ equations
 
 ```math
-g_{\mu\nu}\,p^\mu p^\nu = 0
+\frac{dy_i}{dy_n} = \frac{h_i(y)}{h_n(y)}, \qquad i = 1, \dots, n-1
 ```
 
-## Reduction of the degrees of freedom
-
-An autonomous system $\dot y = f(y)$ in $n$ dimensions has one degree of freedom that is not physical: its solutions trace curves in phase space, and $t$ only labels points along them. Wherever $f_n \neq 0$, the component $y_n$ is monotonic along the curve and can replace $t$ as the parameter, which leaves $n - 1$ equations:
-
-```math
-\frac{dy_i}{dy_n} = \frac{f_i(y)}{f_n(y)}, \qquad i = 1, \dots, n-1
-```
-
-The equations of motion are autonomous in $\lambda$. Eliminating $\lambda$, together with the mass-shell condition, brings the number of degrees of freedom down from 8 to 6. What remains is to find a coordinate system and an integration parameter in which the equations of motion of a massive particle form a system of 6 coupled first-order ODEs. For a massless particle the path does not depend on the scale of $p^\mu$, so 5 suffice if its energy is not needed.
+This brings the number of degrees of freedom down from 8 to 6. The only thing that remains is to find a suitable coordinate system and integration parameter that express the equations of motion of a massive particle as a system of 6 coupled first-order ODEs. For a massless particle, the path does not depend on the scale of $p^\mu$, so 5 suffice if its energy is not needed.
 
 # 3 + 1 split of spacetime
-

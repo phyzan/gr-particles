@@ -90,26 +90,54 @@ cmake --build build-asan-release -j
 
 # Equations of motion
 
-The state of a particle is its position $x^i$ and the covariant spatial part $u_i$ of its four-velocity, as functions of the coordinate time $t$. With lapse $\alpha$, shift $\beta^i$ and spatial metric $\gamma_{ij}$,
+We use the standard 3 + 1 split of spacetime, such that the 4D line element is
 
 ```math
-\frac{dx^i}{dt} = \frac{\alpha}{\Gamma}u^i - \beta^i
+ds^2 = -\alpha^2 dt^2 + \gamma_{ij}\, \left( dx^i + \beta^i dt \right) \left( dx^j + \beta^j dt \right)
+```
+
+with the metric tensor being
+
+```math
+g_{\mu\nu} =
+\begin{pmatrix}
+\beta_k \beta^k - \alpha^2 & \beta_j \\
+\beta_i & \gamma_{ij}
+\end{pmatrix}
+```
+
+At each point in spacetime, we attach an *Eulerian* observer, defined as the observer whose four-velocity $n^\mu$ is the future-directed unit normal to the hypersurfaces of constant $t$ ($n_\mu \propto \partial_\mu t$). In the coordinates adapted to the 3+1 split, this is
+
+```math
+n_\mu = \left( -\alpha, 0, 0, 0 \right), \qquad
+n^\mu = \frac{1}{\alpha} \left( 1, -\beta^i \right), \qquad
+n_\mu n^\mu = -1
+```
+
+The state of a particle is given by its position $x^i$ and the covariant components $\tilde{u}_i$ of its spatially projected four-velocity, $\tilde{u}^i = \gamma^i{}_\mu u^\mu$, as functions of the coordinate time $t$. The equations of motion are then a system of 6 coupled ODEs:
+
+```math
+\frac{dx^i}{dt} = \frac{\alpha}{\Gamma}\,\tilde{u}^i - \beta^i
 ```
 
 ```math
-\frac{du_i}{dt} = -\Gamma\,\partial_i\alpha + u_j\,\partial_i\beta^j + \frac{\alpha}{2\Gamma}u^j u^k\,\partial_i\gamma_{jk} + \alpha\frac{q}{m}\left(E_i + \epsilon_{ijk}\,v^j B^k\right)
+\frac{d\tilde{u}_i}{dt} = -\Gamma\,\partial_i\alpha + \tilde{u}_j\,\partial_i\beta^j + \frac{\alpha}{2\Gamma}\,\tilde{u}^j \tilde{u}^k\,\partial_i\gamma_{jk} + \alpha\frac{q}{m}\left(E_i + \epsilon_{ijk}\,v^j B^k\right)
 ```
 
-where $\epsilon_{ijk} = \sqrt{\gamma}\,[ijk]$ is the Levi-Civita tensor, and
+where
 
 ```math
 \begin{aligned}
-\Gamma &= \sqrt{1 + u^i u_i} \\
-v^i &= u^i/\Gamma
+\Gamma &= \sqrt{1 + \tilde{u}^i \tilde{u}_i} \\
+v^i &= \tilde{u}^i/\Gamma \\
+\epsilon_{ijk} &= \sqrt{\gamma}\,[ijk] \\
+\gamma &= \det(\gamma_{ij})
 \end{aligned}
 ```
 
-In ideal MHD the electric field is $`E_i = -\epsilon_{ijk}\,v_\mathrm{fluid}^j B^k`$. It is computed at the particle from the interpolated $v_\mathrm{fluid}^i$ and $B^i$, so that $E_i B^i = 0$ there as well.
+are the Lorentz factor and three-velocity of the particle measured by the Eulerian observer at $x^i$, and $E^i, B^i$ are the electric and magnetic fields measured by the same observer.
+
+In ideal MHD the electric field is $`E_i = -\epsilon_{ijk}\,v_\mathrm{fluid}^j B^k`$. When dealing with data interpolated on a grid, $E_i$ is computed at the particle from the interpolated $v_\mathrm{fluid}^i$ and $B^i$ (instead of interpolating it as a standalone field), so that $E_i B^i = 0$ there as well.
 
 ## Units
 
