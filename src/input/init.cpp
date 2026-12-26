@@ -1,9 +1,3 @@
-#include "input/init.hpp"
-#include "diffeo/spacetimes/KerrBlackHole.hpp"
-#include "interp/BhacInterp.hpp"
-#include "interp/em_interp.hpp"
-#include "interp/utils.hpp"
-
 #include <cmath>
 #include <filesystem>
 #include <numbers>
@@ -11,8 +5,11 @@
 #include <stdexcept>
 #include <vector>
 
+#include <diffeo/diffeo.hpp>
 #include <odecraft/odecraft.hpp>
 #include <tome/input.hpp>
+
+#include "init.hpp"
 
 using tome::ParameterInput;
 
@@ -99,7 +96,7 @@ SolverParams read_solver(ParameterInput& pin, const std::string& source, const c
 } // namespace
 
 
-oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath){
+DatFileReader read_parameters(InParams& p, std::string_view filepath){
     const std::string source(filepath);
     ParameterInput pin{std::filesystem::path(filepath)};
     // ------- [io] -------
@@ -116,7 +113,7 @@ oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath)
     p.smin = pin.get<Real>({"grid", "xprobmin1"});
     p.smax = pin.get<Real>({"grid", "xprobmax1"});
 
-    oct::bhac::DatFileReader reader(p.datfile, p.wnames, p.mesh, p.smin, p.smax);
+    DatFileReader reader(p.datfile, p.wnames, p.mesh, p.smin, p.smax);
 
     // ------- [grid.mks] ------
     p.h = pin.get<Real>({"grid", "mks", "h"});
@@ -137,7 +134,7 @@ oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath)
     p.q_over_m = pin.get<Real>({"physics", "q_over_m"});
     const std::string mhd = pin.get<std::string>({"physics", "mhd"});
     require(mhd == "ideal" || mhd == "resistive", source, "physics.mhd must be ideal or resistive, got '" + mhd + "'");
-    p.mhd = (mhd == "ideal") ? oct::MHD::Ideal : oct::MHD::Resistive;
+    p.mhd = (mhd == "ideal") ? MHD::Ideal : MHD::Resistive;
 
     // ----- [particle] -----
     p.position = vector3(pin.get<std::vector<Real>>({"particle", "position"}), source, "particle.position");

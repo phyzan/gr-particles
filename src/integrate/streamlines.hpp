@@ -19,25 +19,22 @@ over the flow line.
 */
 
 
-#include "diffeo/coordinates/coordinates.hpp"
-#include "interp/em_interp.hpp"
-#include "interp/utils.hpp"
-#include "odecraft/OdeSystem/SystemTraits.hpp"
-#include "odecraft/Toolkit/Tools.hpp"
-#include "odecraft/VectorFields/VectorFields.hpp"
 #include <algorithm>
 #include <cmath>
-#include <contracts/lines.hpp>
-#include <odecraft/odecraft.hpp>
-#include <diffeo/diffeo.hpp>
 #include <utility>
 
-using oct::Real;
+#include <diffeo/diffeo.hpp>
+#include <odecraft/odecraft.hpp>
+
+#include <utils.hpp>
+#include <contracts/lines.hpp>
+#include <interp/em_interp.hpp>
+
 
 template<typename CoordSys>
 using LineSD = StreamLineDescriptor<CoordSys>;
 
-template<oct::MHD Physics, typename MetricType>
+template<MHD Physics, typename MetricType>
 struct InterpolatedMagneticField{
 public:
     using CoordSys = typename MetricType::CoordSys;
@@ -45,7 +42,7 @@ public:
     using JacMat = ode::jacmat_t<Real, SD>;
     using Coords = geom::Coordinates<CoordSys, Real>;
 
-    InterpolatedMagneticField(oct::EMInterpolator<Physics, MetricType> interpolator, geom::Coordinates<CoordSys, Real> coord_scale) :
+    InterpolatedMagneticField(EMInterpolator<Physics, MetricType> interpolator, geom::Coordinates<CoordSys, Real> coord_scale) :
         interpolator_(std::move(interpolator)),
         xmin{interpolator_.tree().grid()->xmin()},
         xmax{interpolator_.tree().grid()->xmax()},
@@ -83,15 +80,15 @@ public:
     }
 
 private:
-    oct::EMInterpolator<Physics, MetricType> interpolator_;
+    EMInterpolator<Physics, MetricType> interpolator_;
     geom::Coordinates<CoordSys, Real> xmin;
     geom::Coordinates<CoordSys, Real> xmax;
     ode::sys::FinDiffTrait<Real, LineSD<CoordSys>> fd_;
 };
 
 
-template<oct::MHD Physics, typename MetricType>
-auto get_vector_field(oct::EMInterpolator<Physics, MetricType> interpolator, geom::Coordinates<typename MetricType::CoordSys, Real> coord_scale){
+template<MHD Physics, typename MetricType>
+auto get_vector_field(EMInterpolator<Physics, MetricType> interpolator, geom::Coordinates<typename MetricType::CoordSys, Real> coord_scale){
     using SD = LineSD<typename MetricType::CoordSys>;
     InterpolatedMagneticField<Physics, MetricType> ode_system(std::move(interpolator), coord_scale);
     return ode::VectorField<Real, SD, InterpolatedMagneticField<Physics, MetricType>> {std::move(ode_system)};

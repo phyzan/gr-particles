@@ -1,9 +1,9 @@
-#include "interp/em_interp.hpp"
 #include <cmath>
 #include <cstddef>
 #include <numbers>
 
-namespace oct{
+#include "em_interp.hpp"
+
 
 template<MHD Physics, typename MetricType>
 const typename EMInterpolator<Physics, MetricType>::LeviCivita EMInterpolator<Physics, MetricType>::epsilon = [](){
@@ -113,18 +113,18 @@ bool EMInterpolator<Physics, MetricType>::interp_requested(std::array<Real, N>& 
         coords[2] = phi_min + phi;
     }
 
-    const int leaf_idx = tree_->grid()->find_leaf(coords.data);
-    if (leaf_idx == -1){
+    const oct::BlockTree<Real, 3>* leaf = tree_->grid()->find_leaf(coords.data);
+    if (leaf == nullptr){
         return false;
     } else {
-        const Leaf leaf = tree_->grid()->leaves()[leaf_idx]; // Cheap to copy
-        const std::array<int, 3> nx = tree_->grid()->meshblock();
+        const auto leaf_idx = static_cast<size_t>(leaf->get_id());
+        const std::array<uint32_t, 3> nx = tree_->grid()->meshblock();
 
         std::array<Real, 8> weight;
-        std::array<std::array<int, 2>, 3> cell = OctreeInterp::fill_weight(
+        const std::array<std::array<size_t, 2>, 3> cell = OctreeInterp::fill_weight(
             weight, {0, 0, 0},
-            coords.data, nx, leaf.xmin,
-            tree_->grid()->dx(leaf.amr_lvl));
+            coords.data, nx, tree_->grid()->leaf_xmin(leaf->get_id()),
+            tree_->grid()->dx(leaf->get_amr_lvl()));
 
         const TopologicalGroup& group = tree_->data()[0];
         FView5D<const Real> values = group.values();
@@ -144,4 +144,3 @@ bool EMInterpolator<Physics, MetricType>::interp_requested(std::array<Real, N>& 
 template class EMInterpolator<MHD::Ideal, adm::KerrMKS3D<Real>>;
 template class EMInterpolator<MHD::Resistive, adm::KerrMKS3D<Real>>;
 
-} // namespace oct

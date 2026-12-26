@@ -18,7 +18,8 @@ add_subdirectory(external/tome) # brings in tomlplusplus
 file(GLOB_RECURSE GR_PARTICLES_HEADERS CONFIGURE_DEPENDS src/*.hpp)
 
 set(GR_PARTICLES_SOURCES
-    src/interp/Octree.cpp
+    src/interp/fields.cpp
+    src/interp/interpolator.cpp
     src/interp/em_interp.cpp
     src/interp/BhacInterp.cpp
     src/input/init.cpp

@@ -1,15 +1,16 @@
+#include <diffeo/diffeo.hpp>
+
 #include "output.hpp"
-#include "diffeo/coordinates/coordinates.hpp"
 
 
-std::ostream& write_header(std::ostream& os, const InParams& params, const oct::bhac::DatFileReader& reader){
+std::ostream& write_header(std::ostream& os, const InParams& params, const DatFileReader& reader){
     os << "#Header\n";
     os << "spin = " << reader.spin() << "\n";
     return os;
 }
 
-std::ostream& write_log(std::ostream& out, const oct::bhac::DatFileReader& reader, const InParams& params){
-    const std::array<int, 3> mb = reader.grid()->meshblock();
+std::ostream& write_log(std::ostream& out, const DatFileReader& reader, const InParams& params){
+    const std::array<uint32_t, 3> mb = reader.grid()->meshblock();
     const std::array<Real, 3> xmin = reader.grid()->xmin();
     const std::array<Real, 3> xmax = reader.grid()->xmax();
 
@@ -31,7 +32,7 @@ std::ostream& write_log(std::ostream& out, const oct::bhac::DatFileReader& reade
                         << "[" << x_sks_min[2] << ", " << x_sks_max[2] << "]\n"
     <<  "horizon (sks)  = " << geom::adm::event_horizon(reader.spin()) << "\n"
     <<  "spin           = " << reader.spin() << "\n"
-    <<  "mxnest         = " << reader.grid()->mx_nest() << "\n"
+    <<  "mxnest         = " << reader.mx_nest() << "\n"
     <<  "block          = " << "[" << mb[0] << ", " << mb[1] << ", " << mb[2] << "]\n"
     <<  "time           = " << reader.time() << " M\n"
     <<  "gamma          = " << reader.adiabatic_index()

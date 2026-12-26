@@ -1,19 +1,17 @@
-#include "interp/BhacInterp.hpp"
-#include "diffeo/spacetimes/KerrBlackHole.hpp"
-#include "interp/Octree.hpp"
-
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <sstream>
 #include <unordered_map>
 #include <utility>
 
+#include "BhacInterp.hpp"
 
-namespace oct::bhac{
 
-namespace detail{
+
+namespace{
 
 static_assert(std::endian::native == std::endian::little && sizeof(int) == 4,
               "BHAC .dat files are read as little-endian with 4-byte integers");
@@ -72,7 +70,58 @@ std::array<Real, 3> barycenter(const std::array<Real, 3>& center, const std::arr
 
 } // namespace
 
-} // namespace detail
+/*
+Builds the grid from BHAC's forest: the depth-first refinement flags (1 = leaf, 0 = refined) of every
+root block, the roots in Fortran order (SFC_ON_BASE undefined) and the children of a block in the order
+c = ic1 + 2*ic2 + 4*ic3. This is also the order the leaves are stored in the file, which is the order
+StaticBlockForest gives their ids in.
+*/
+std::shared_ptr<OctGrid> build_grid(
+    const std::array<int, 3>& base_mesh,
+    const std::array<int, 3>& meshblock,
+    const std::array<Real, 3>& x_low,
+    const std::array<Real, 3>& x_high,
+    const std::vector<int>& is_leaf,
+    const size_t node_count,
+    const size_t leaf_count,
+    const int max_nest
+){
+    std::array<uint32_t, 3> mesh{}, mb{};
+    for (size_t d = 0; d < 3; ++d){
+        if (base_mesh[d] <= 0 || meshblock[d] <= 0){
+            throw std::runtime_error("The base mesh and the block size must be positive");
+        }
+        mesh[d] = static_cast<uint32_t>(base_mesh[d]);
+        mb[d] = static_cast<uint32_t>(meshblock[d]);
+    }
+    oct::BlockForest<Real, 3> forest(x_low, x_high, mesh, mb);
+
+    size_t next = 0; // the next flag to read
+    auto build_subtree = [&](const auto& self, oct::BlockTree<Real, 3>& block) -> void {
+        if (next >= is_leaf.size()){
+            throw std::runtime_error("The forest's refinement flags end before its last leaf");
+        }
+        if (is_leaf[next++] == 0){
+            if (std::cmp_greater_equal(block.get_amr_lvl() + 1, max_nest)){
+                throw std::runtime_error("The forest refines beyond its maximum level (levmax = " + std::to_string(max_nest) + ")");
+            }
+            for (oct::BlockTree<Real, 3>& child : *block.refine()){
+                self(self, child);
+            }
+        }
+    };
+    for (oct::BlockTree<Real, 3>& root : forest.roots()){ // storage order, as the file stores them
+        build_subtree(build_subtree, root);
+    }
+
+    auto grid = std::make_shared<OctGrid>(std::move(forest));
+    if (next != node_count || grid->leaf_count() != leaf_count){
+        throw std::runtime_error("Forest does not match the given leaf/node count");
+    }
+    return grid;
+}
+
+} // namespace
 
 
 // ============================ DatFileReader ============================
@@ -92,8 +141,8 @@ DatFileReader::DatFileReader(std::string datfile, std::string wnames, const std:
 
     file.seekg(-40, std::ios::end);
 
-    const auto [nleafs, levmax, ndim, ndir, nw, nws, npar, it] = detail::read_raw<std::array<int, 8>>(file);
-    this->time_ = detail::read_raw<double>(file); // the file stores a double
+    const auto [nleafs, levmax, ndim, ndir, nw, nws, npar, it] = read_raw<std::array<int, 8>>(file);
+    this->time_ = read_raw<double>(file); // the file stores a double
     this->nw_ = nw;
     this->nws_ = nws;
     this->npar_ = npar;
@@ -109,12 +158,12 @@ DatFileReader::DatFileReader(std::string datfile, std::string wnames, const std:
         throw std::runtime_error(datfile + " is truncated");
     }
     file.seekg(-static_cast<std::streamoff>(trailer), std::ios::end);
-    auto meshblock = detail::read_raw<std::array<int, 3>>(file);
+    auto meshblock = read_raw<std::array<int, 3>>(file);
 
     // eqpar = [physics parameters (neqpar) | the run's own (nspecialpar)]. Without GLM, EPSINF and
     // ELECTRONS, BHAC's rmhd physics has gamma_=1, adiab_=2, m_=3, a_=4. Other builds shift m_ and a_.
     this->eqpar_.resize(static_cast<size_t>(npar));
-    detail::read_raw(file, eqpar_.data(), eqpar_.size());
+    read_raw(file, eqpar_.data(), eqpar_.size());
     if (!file || npar <= a_idx || eqpar_[m_idx] != 1.0 || !(std::abs(eqpar_[a_idx]) <= 1.0)){
         throw std::runtime_error(datfile + ": expected eqpar(m_) = 1 and |eqpar(a_)| <= 1 at m_ = " + std::to_string(m_idx + 1)
                                  + ", a_ = " + std::to_string(a_idx + 1) + ". Was BHAC built with GLM, EPSINF or ELECTRONS?");
@@ -134,14 +183,15 @@ DatFileReader::DatFileReader(std::string datfile, std::string wnames, const std:
 
     std::vector<int> is_leaf(nnodes);
     file.seekg(static_cast<std::streamoff>(data_bytes));
-    detail::read_raw(file, is_leaf.data(), nnodes);
+    read_raw(file, is_leaf.data(), nnodes);
 
     const std::array<Real, 3> x_low = {s_min, 0, 0};
     const std::array<Real, 3> x_high = {s_max, std::numbers::pi, 2*std::numbers::pi};
 
     // Allocating a grid in the dat reader is requires so that the leaf count is known, to properly iterate over the raw bytes of the file
-    this->grid_ = std::make_shared<Grid>(base_mesh, meshblock, x_low, x_high, is_leaf, nnodes, nleafs, levmax);
-    this->leaf_count_ = static_cast<int>(this->grid()->leaves().size());
+    this->grid_ = build_grid(base_mesh, meshblock, x_low, x_high, is_leaf, nnodes, static_cast<size_t>(nleafs), levmax);
+    this->mx_nest_ = levmax;
+    this->leaf_count_ = static_cast<int>(this->grid()->leaf_count());
 
 
     // ------------ Read the .dat, one block at a time ------------
@@ -166,8 +216,12 @@ std::vector<std::string>& DatFileReader::read_wnames(std::vector<std::string>& o
     return out;
 }
 
-const std::shared_ptr<Grid>& DatFileReader::grid() const {
+const std::shared_ptr<OctGrid>& DatFileReader::grid() const {
     return grid_;
+}
+
+int DatFileReader::mx_nest() const {
+    return mx_nest_;
 }
 
 Real DatFileReader::time() const {
@@ -205,14 +259,14 @@ int DatFileReader::cell_centered_idx(const std::string_view field) const {
 void DatFileReader::read_to_buffer(const std::streamoff offset, const size_t n) const {
     file_.clear(); // a previous failed read must not make this one fail too
     file_.seekg(offset);
-    detail::read_raw(file_, buffer.data(), n);
+    read_raw(file_, buffer.data(), n);
     if (!file_){
         throw std::runtime_error("Failed reading " + filename_);
     }
 }
 
 bool DatFileReader::has_correct_shape(const FView3D<Real>& view) const {
-    const std::array<int, 3> mb = this->grid()->meshblock();
+    const std::array<uint32_t, 3> mb = this->grid()->meshblock();
     for (int d = 0; d < 3; ++d){
         if (std::cmp_not_equal(mb[d], view.shape(d))){
             return false;
@@ -280,8 +334,8 @@ BhacInterp<Physics>::BhacInterp(const DatFileReader& reader, const Real mks_h, c
     }
 
     // ---------------- Derive the rest --------------------
-    const std::array<int, 3> mb = this->tree_->grid()->meshblock();
-    FArray4D<Real> xi(mb[0], mb[1], mb[2], this->tree_->grid()->leaves().size());
+    const std::array<uint32_t, 3> mb = this->tree_->grid()->meshblock();
+    FArray4D<Real> xi(mb[0], mb[1], mb[2], this->tree_->grid()->leaf_count());
     reader.fill_cell_centered([&](const int i, const int j, const int k, const int l) -> Real& {
         return xi(i, j, k, l);
     }, "xi");
@@ -344,7 +398,7 @@ std::string BhacInterp<Physics>::staggered_name(const int s){
 template<MHD Physics>
 IndexType BhacInterp<Physics>::face_topology(const int s){
     IndexType topology{0, 0, 0};
-    topology[s] = 1;
+    topology.set(s, 1);
     return topology;
 }
 
@@ -391,10 +445,10 @@ void BhacInterp<Physics>::fill_velocity(const FArray4D<Real>& xi_all){
     FView5D<Real> values = this->tree_->values({0, 0, 0});
     MetricTensor<Real, MKS3D> gcov;
     InverseMetricTensor<Real, MKS3D> gcont;
-    const int leaf_count = static_cast<int>(this->tree_->grid()->leaves().size());
-    for (int l = 0; l < leaf_count; ++l){
+    const auto leaf_count = static_cast<int32_t>(this->tree_->grid()->leaf_count());
+    for (int32_t l = 0; l < leaf_count; ++l){
         this->tree_->grid()->for_ijk_coords([&](const int i, const int j, const int k, const std::array<Real, 3>& center, const std::array<Real, 3>& dx){
-            const Coordinates<MKS3D, Real> x{detail::barycenter(center, dx, sqrt_gamma)};
+            const Coordinates<MKS3D, Real> x{barycenter(center, dx, sqrt_gamma)};
             this->metric().fill_gcov(gcov, x);
             gcov.get_inverse(gcont);
 
@@ -430,7 +484,7 @@ void BhacInterp<Physics>::fill_velocity(const FArray4D<Real>& xi_all){
             for (size_t d = 0; d < 3; ++d){
                 values(i, j, k, v_idx + d, l) = v(d);
             }
-        }, this->tree_->grid()->leaves()[l], {0, 0, 0});
+        }, l, IndexType{0, 0, 0});
     }
 }
 
@@ -451,12 +505,12 @@ void BhacInterp<Physics>::fill_primitives(const DatFileReader& reader, const FAr
         return this->metric().sqrt_gdet(Coordinates<MKS3D, Real>{x});
     };
     FView5D<Real> values = this->tree_->values({0, 0, 0});
-    const int leaf_count = static_cast<int>(this->tree_->grid()->leaves().size());
-    for (int l = 0; l < leaf_count; ++l){
+    const auto leaf_count = static_cast<int32_t>(this->tree_->grid()->leaf_count());
+    for (int32_t l = 0; l < leaf_count; ++l){
         this->tree_->grid()->for_ijk_coords([&](const int i, const int j, const int k, const std::array<Real, 3>& center, const std::array<Real, 3>& dx){
             if (!has_lfac){
                 MetricTensor<Real, MKS3D> gcov;
-                this->metric().fill_gcov(gcov, Coordinates<MKS3D, Real>{detail::barycenter(center, dx, sqrt_gamma)});
+                this->metric().fill_gcov(gcov, Coordinates<MKS3D, Real>{barycenter(center, dx, sqrt_gamma)});
                 Vector<Real, 3> v;
                 for (size_t d = 0; d < 3; ++d){
                     v(d) = values(i, j, k, v_idx + d, l);
@@ -474,7 +528,7 @@ void BhacInterp<Physics>::fill_primitives(const DatFileReader& reader, const FAr
                 const Real rho = values(i, j, k, rho_idx, l);
                 values(i, j, k, p_idx, l) = std::max((xi_all(i, j, k, l) / (lfac * lfac) - rho) * gm1_over_g, static_cast<Real>(0.0));
             }
-        }, this->tree_->grid()->leaves()[l], {0, 0, 0});
+        }, l, IndexType{0, 0, 0});
     }
 }
 
@@ -484,4 +538,3 @@ void BhacInterp<Physics>::fill_primitives(const DatFileReader& reader, const FAr
 template class BhacInterp<MHD::Ideal>;
 template class BhacInterp<MHD::Resistive>;
 
-} // namespace oct::bhac

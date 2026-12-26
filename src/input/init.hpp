@@ -1,12 +1,13 @@
 #pragma once
 
-#include "interp/BhacInterp.hpp"
-#include "interp/em_interp.hpp"
-#include "interp/utils.hpp"
 #include <array>
 #include <cstddef>
 #include <string>
 #include <string_view>
+
+#include <utils.hpp>
+#include <interp/BhacInterp.hpp>
+#include <interp/em_interp.hpp>
 
 /*
 The run's parameters, as read_parameters() reads them from a TOML file:
@@ -61,7 +62,6 @@ The run's parameters, as read_parameters() reads them from a TOML file:
     first_step = 0.0
 */
 
-using oct::Real;
 
 // The parameters of an ode solver, the same in every section that has one
 struct SolverParams{
@@ -110,7 +110,7 @@ struct InParams{
 
     // ----- [physics] -----
     Real q_over_m = 0;
-    oct::MHD mhd = oct::MHD::Ideal;
+    MHD mhd = MHD::Ideal;
 
     // ----- [particle] -----
     std::array<Real, 3> position{}; // x^i in sks: (r, theta, phi_ks), whatever kerr_coords is
@@ -124,4 +124,4 @@ struct InParams{
 /// @brief Reads and validates the parameters in the TOML file `filepath`.
 /// @throws std::invalid_argument for an invalid value, rtol, atol, min_step or max_step given to a
 /// fixed-step method, or an unknown method. std::runtime_error for a missing or unknown parameter.
-oct::bhac::DatFileReader read_parameters(InParams& p, std::string_view filepath);
+DatFileReader read_parameters(InParams& p, std::string_view filepath);

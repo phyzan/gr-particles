@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <ios>
 #include <memory>
@@ -12,16 +13,12 @@
 #include <type_traits>
 #include <vector>
 
-#include "diffeo/spacetimes/KerrBlackHole.hpp"
-#include "em_interp.hpp"
-#include "interp/Octree.hpp"
 #include <diffeo/diffeo.hpp>
 
+#include "em_interp.hpp"
+#include "interpolator.hpp"
 
 
-namespace oct::bhac{
-
-using namespace geom;
 
 /// NOT thread-safe due to the mutable members
 class DatFileReader{
@@ -38,7 +35,10 @@ public:
 
     static std::vector<std::string>& read_wnames(std::vector<std::string>& out, std::string wnames);
 
-    const std::shared_ptr<Grid>& grid() const;
+    const std::shared_ptr<OctGrid>& grid() const;
+
+    /// @brief BHAC's levmax: the number of refinement levels the run allows, the base level included (>= 1)
+    int mx_nest() const;
 
     Real time() const;
 
@@ -80,11 +80,11 @@ private:
     mutable std::vector<double> buffer; // double, not Real: raw bytes of the .dat file, which stores 8-byte doubles
     std::vector<std::string> wnames_;
     std::vector<double> eqpar_; // double, not Real: read raw from the .dat file
-    std::shared_ptr<Grid> grid_;
+    std::shared_ptr<OctGrid> grid_;
     std::streamoff block_bytes_;
     size_t ncells_, nfaces_;
     Real time_;
-    int nw_, nws_, npar_, leaf_count_;
+    int nw_, nws_, npar_, leaf_count_, mx_nest_;
 };
 
 
@@ -191,7 +191,7 @@ void DatFileReader::fill_cell_centered(Callable4D&& f, const std::string_view fi
     static_assert(std::is_invocable_r_v<Real&, Callable4D&, int, int, int, int>,
                   "f(i, j, k, leaf) must be callable with ints, and return Real&. A lambda needs an explicit -> Real&");
     const int q = this->cell_centered_idx(field);
-    const std::array<int, 3> mb = this->grid()->meshblock();
+    const std::array<uint32_t, 3> mb = this->grid()->meshblock();
     for (int l = 0; l < leaf_count_; ++l){
         const std::streamoff offset = l * block_bytes_ + 8 * static_cast<std::streamoff>(ncells_) * q;
         this->read_to_buffer(offset, ncells_); // the whole field in this leaf: ncells_ doubles
@@ -211,7 +211,7 @@ void DatFileReader::fill_staggered_bfield(Callable5D&& f) const {
     if (nws_ != 3){
         throw std::runtime_error(filename_ + " has no staggered magnetic field");
     }
-    const std::array<int, 3> mb = this->grid()->meshblock();
+    const std::array<uint32_t, 3> mb = this->grid()->meshblock();
     for (int l = 0; l < leaf_count_; ++l){
         for (int s = 0; s < 3; ++s){
             std::array<int, 3> tp{}; // Zero-initialized
@@ -232,7 +232,6 @@ void DatFileReader::fill_staggered_bfield(Callable5D&& f) const {
     }
 }
 
-} // namespace oct::bhac
 
 // TODO Optimize cache locality, maybe by rearranging the order
 // that data is stored in a topological group.

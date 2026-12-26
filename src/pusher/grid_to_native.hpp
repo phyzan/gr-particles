@@ -4,14 +4,16 @@
 #include <limits>
 #include <type_traits>
 #include <utility>
-#include "interp/em_interp.hpp"
+
+#include <interp/em_interp.hpp>
+
 #include "odesys.hpp"
 
 /*
 Generic over the metrics and the transformation arguments, so the member functions are defined
 at the bottom of this header, and any combination works without explicit instantiations.
 */
-template<oct::MHD Physics, typename DerivedEMInterp>
+template<MHD Physics, typename DerivedEMInterp>
 struct EMGetterFromGrid{
 
     using GridMetric = typename DerivedEMInterp::metric_type;
@@ -28,7 +30,7 @@ struct EMGetterFromGrid{
 
 };
 
-template<oct::MHD Physics, typename DerivedEMInterp, typename OutMetric>
+template<MHD Physics, typename DerivedEMInterp, typename OutMetric>
 struct TransformativeEMGetterFromGrid : EMGetterFromGrid<Physics, DerivedEMInterp>{
     using Base = EMGetterFromGrid<Physics, DerivedEMInterp>;
     static_assert(!std::is_same_v<OutMetric, typename Base::GridMetric>, "Different metric types as required");
@@ -49,7 +51,7 @@ struct TransformativeEMGetterFromGrid : EMGetterFromGrid<Physics, DerivedEMInter
 };
 
 /// @brief Everything happens using the grid's own metric, so no coordinate transformation is needed
-template<oct::MHD Physics, typename DerivedEMInterp>
+template<MHD Physics, typename DerivedEMInterp>
 inline auto lorentz_force_from_grid(DerivedEMInterp interpolator, Real q_over_m){
 
     using Getter = EMGetterFromGrid<Physics, DerivedEMInterp>;
@@ -64,7 +66,7 @@ inline auto lorentz_force_from_grid(DerivedEMInterp interpolator, Real q_over_m)
 
 /// @brief Everything happens using `OutMetric`. The grid's metric is only required so that TransformativeEMGetterFromGrid knows how to interpret the data and transform them into the coordinate system of `OutMetric`
 /// args... : Arguments required for the transformation (x_out -> x_grid)
-template<oct::MHD Physics, typename DerivedEMInterp, typename OutMetric, typename... Args>
+template<MHD Physics, typename DerivedEMInterp, typename OutMetric, typename... Args>
 inline auto lorentz_force_from_grid(
     DerivedEMInterp interpolator, OutMetric metric, Real q_over_m, Args... args){
 
@@ -82,17 +84,17 @@ inline auto lorentz_force_from_grid(
 
 // --------------------------- EMGetterFromGrid ---------------------------
 
-template<oct::MHD Physics, typename DerivedEMInterp>
+template<MHD Physics, typename DerivedEMInterp>
 const typename EMGetterFromGrid<Physics, DerivedEMInterp>::LeviCivita& EMGetterFromGrid<Physics, DerivedEMInterp>::epsilon = DerivedEMInterp::epsilon;
 
-template<oct::MHD Physics, typename DerivedEMInterp>
+template<MHD Physics, typename DerivedEMInterp>
 EMGetterFromGrid<Physics, DerivedEMInterp>::EMGetterFromGrid(DerivedEMInterp interp):
     interpolator(std::move(interp)){}
 
-template<oct::MHD Physics, typename DerivedEMInterp>
+template<MHD Physics, typename DerivedEMInterp>
 void EMGetterFromGrid<Physics, DerivedEMInterp>::get(CoVector<Real, 3>& e, Vector<Real, 3>& b, const Coords& x, const Real sqrt_g) const {
 
-    if constexpr (Physics == oct::MHD::Resistive) {
+    if constexpr (Physics == MHD::Resistive) {
         if(!interpolator.interp_em(b, e, x)){
             b.fastor().fill(std::numeric_limits<Real>::quiet_NaN());
             e.fastor().fill(std::numeric_limits<Real>::quiet_NaN());
@@ -115,11 +117,11 @@ void EMGetterFromGrid<Physics, DerivedEMInterp>::get(CoVector<Real, 3>& e, Vecto
 
 // --------------------- TransformativeEMGetterFromGrid ---------------------
 
-template<oct::MHD Physics, typename DerivedEMInterp, typename OutMetric>
+template<MHD Physics, typename DerivedEMInterp, typename OutMetric>
 TransformativeEMGetterFromGrid<Physics, DerivedEMInterp, OutMetric>::TransformativeEMGetterFromGrid(DerivedEMInterp interp, OutMetric metric):
     Base(std::move(interp)), out_metric(std::move(metric)){}
 
-template<oct::MHD Physics, typename DerivedEMInterp, typename OutMetric>
+template<MHD Physics, typename DerivedEMInterp, typename OutMetric>
 template<typename... Args>
 void TransformativeEMGetterFromGrid<Physics, DerivedEMInterp, OutMetric>::get(CoVector<Real, 3>& e, Vector<Real, 3>& b, const Coords& x, const Real sqrt_g, Args... args) const {
     constexpr Idx<0> I; constexpr Idx<1> J; constexpr Idx<2> K;
@@ -130,7 +132,7 @@ void TransformativeEMGetterFromGrid<Physics, DerivedEMInterp, OutMetric>::get(Co
     Jacobian<Real, OutCoordSys, GridCoordSys> jac;
     get_coords_and_dxdX(x_grid, jac, x, args...);
 
-    if constexpr (Physics == oct::MHD::Resistive) {
+    if constexpr (Physics == MHD::Resistive) {
         if(!this->interpolator.interp_em(b, e, x_grid)){
             b.fastor().fill(std::numeric_limits<Real>::quiet_NaN());
             e.fastor().fill(std::numeric_limits<Real>::quiet_NaN());

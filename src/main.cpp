@@ -1,29 +1,25 @@
-#include "diffeo/coordinates/KerrCoords.hpp"
-#include "diffeo/coordinates/coordinates.hpp"
-#include "diffeo/spacetimes/KerrBlackHole.hpp"
-#include "integrate/streamlines.hpp"
-#include "interp/em_interp.hpp"
-#include "interp/utils.hpp"
-#include "odecraft/OdeSystem/Factory.hpp"
-#include "odecraft/Steppers/Steppers.hpp"
-#include "odecraft/VectorFields/VectorFields.hpp"
 #include <cstddef>
 #include <fstream>
 #include <iostream>
 #include <ostream>
 #include <stdexcept>
 #include <variant>
-#include <pusher/grid_to_native.hpp>
-#include <interp/BhacInterp.hpp>
-#include <odecraft/odecraft.hpp>
+
 #include <diffeo/diffeo.hpp>
+#include <odecraft/odecraft.hpp>
+
+#include <utils.hpp>
+#include <integrate/streamlines.hpp>
+#include <interp/BhacInterp.hpp>
+#include <interp/em_interp.hpp>
 #include <output/output.hpp>
+#include <pusher/grid_to_native.hpp>
 
 
-template<oct::MHD Physics>
+template<MHD Physics>
 struct PhysicsCase{};
 
-using mhd_variant_t = std::variant<PhysicsCase<oct::MHD::Ideal>, PhysicsCase<oct::MHD::Resistive>>;
+using mhd_variant_t = std::variant<PhysicsCase<MHD::Ideal>, PhysicsCase<MHD::Resistive>>;
 using coord_variant_t = std::variant<MKS3D, CKS3D, SKS3D>;
 
 template<typename Action>
@@ -35,7 +31,7 @@ std::ostream& perform_heavy_block(Action&& action, const char* pre_msg, const ch
 }
 
 // f(rhs)
-template<typename KerrCoordSys, oct::MHD Physics, typename Callable, typename EmInterp>
+template<typename KerrCoordSys, MHD Physics, typename Callable, typename EmInterp>
 auto from_rhs(Callable&& f, const EmInterp& interp, const Real q_over_m, const Real alpha, const Real h, const Real r0){
     if constexpr (std::is_same_v<KerrCoordSys, MKS3D>) {
         return f(lorentz_force_from_grid<Physics>(interp, q_over_m));
@@ -76,8 +72,8 @@ State<Real, KerrCoordSys> initial_state(const InParams& params, const Real alpha
     return res;
 }
 
-template<oct::MHD Physics, typename KerrCoordSys>
-Pusher<KerrCoordSys> get_pusher(const oct::bhac::BhacInterp<Physics>& bhac_interp, const InParams& params, const Real alpha){
+template<MHD Physics, typename KerrCoordSys>
+Pusher<KerrCoordSys> get_pusher(const BhacInterp<Physics>& bhac_interp, const InParams& params, const Real alpha){
     
     const Real h = params.h;
     const Real r0 = params.r0;
@@ -173,8 +169,8 @@ std::ostream& integrate(std::ostream& out, Pusher<KerrCoordSys>& pusher, const I
 }
 
 /// @brief The magnetic field lines, integrated in the MKS grid and returned in CKS
-template<oct::MHD Physics>
-std::vector<std::vector<Coordinates<CKS3D, Real>>> integrate_streamlines(const oct::bhac::BhacInterp<Physics>& bhac_interp, const InParams& params, const Real alpha){
+template<MHD Physics>
+std::vector<std::vector<Coordinates<CKS3D, Real>>> integrate_streamlines(const BhacInterp<Physics>& bhac_interp, const InParams& params, const Real alpha){
     const StreamlineParams& p = params.streamlines;
 
     // All of the grid along vartheta and phi_ks
@@ -185,7 +181,7 @@ std::vector<std::vector<Coordinates<CKS3D, Real>>> integrate_streamlines(const o
 
     std::vector<ode::streamline_t<Real, LineSD<MKS3D>>> lines_mks;
     perform_heavy_block([&](){
-        lines_mks = get_vector_field<Physics, adm::KerrMKS3D<Real>>(static_cast<const oct::EMInterpolator<Physics, adm::KerrMKS3D<Real>>&>(bhac_interp), {1, 1, 1}).make_streamlines(
+        lines_mks = get_vector_field<Physics, adm::KerrMKS3D<Real>>(static_cast<const EMInterpolator<Physics, adm::KerrMKS3D<Real>>&>(bhac_interp), {1, 1, 1}).make_streamlines(
             x_min, x_max, p.min_length, p.max_length, p.ds, {p.grid[0], p.grid[1], p.grid[2]},
             p.solver.rtol, p.solver.atol, p.solver.min_step, p.solver.max_step, p.solver.first_step,
             ode::Steppers::getID(p.solver.method));
@@ -203,13 +199,13 @@ std::vector<std::vector<Coordinates<CKS3D, Real>>> integrate_streamlines(const o
     return lines_cks;
 }
 
-template<oct::MHD Physics, typename KerrCoordSys>
-int template_main(std::ostream& out, const oct::bhac::DatFileReader& reader, const InParams& params){
+template<MHD Physics, typename KerrCoordSys>
+int template_main(std::ostream& out, const DatFileReader& reader, const InParams& params){
 
     // --------- Interpolate 3D data ---------
-    std::unique_ptr<oct::bhac::BhacInterp<Physics>> bhac_interp;
+    std::unique_ptr<BhacInterp<Physics>> bhac_interp;
     perform_heavy_block([&](){
-        bhac_interp = std::make_unique<oct::bhac::BhacInterp<Physics>>(reader, params.h, params.r0, true);
+        bhac_interp = std::make_unique<BhacInterp<Physics>>(reader, params.h, params.r0, true);
     }, "Interpolating 3D data", "Interpolation complete", std::cout);
 
     // --------- Integrate trajectory --------
@@ -231,9 +227,9 @@ int main(int argc, char** argv){
     std::string_view file(argv[1]);
 
     InParams params;
-    std::unique_ptr<oct::bhac::DatFileReader> reader;
+    std::unique_ptr<DatFileReader> reader;
     perform_heavy_block([&](){
-        reader = std::make_unique<oct::bhac::DatFileReader>(read_parameters(params, file));
+        reader = std::make_unique<DatFileReader>(read_parameters(params, file));
     }, "Loading AMR tree from the .dat file", "AMR tree loaded!", std::cout);
 
     std::ofstream file_out(params.output);
@@ -247,10 +243,10 @@ int main(int argc, char** argv){
 
     // ------- Getting physics/integration variants ------
     mhd_variant_t mhd;
-    if (params.mhd == oct::MHD::Ideal){
-        mhd = PhysicsCase<oct::MHD::Ideal>{};
+    if (params.mhd == MHD::Ideal){
+        mhd = PhysicsCase<MHD::Ideal>{};
     } else {
-        mhd = PhysicsCase<oct::MHD::Resistive>{};
+        mhd = PhysicsCase<MHD::Resistive>{};
     }
 
     coord_variant_t coord_t;
@@ -265,7 +261,7 @@ int main(int argc, char** argv){
 
     write_log(std::cout, *reader, params) << std::endl;
 
-    return std::visit([&]<typename KerrCoordSys, oct::MHD Physics>(KerrCoordSys /**/, PhysicsCase<Physics> /**/){
+    return std::visit([&]<typename KerrCoordSys, MHD Physics>(KerrCoordSys /**/, PhysicsCase<Physics> /**/){
         return template_main<Physics, KerrCoordSys>(file_out, *reader, params);
     }, coord_t, mhd);
 }

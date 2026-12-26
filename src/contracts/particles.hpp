@@ -7,8 +7,9 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <odecraft/Contracts/DenseDescriptor.hpp>
+
 #include <diffeo/diffeo.hpp>
+#include <odecraft/odecraft.hpp>
 
 
 /// @brief The phase-space state of a particle: its position x^i and its covariant 4-velocity u_i

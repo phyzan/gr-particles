@@ -1,8 +1,7 @@
 #pragma once
 
-#include "diffeo/coordinates/coordinates.hpp"
-#include <odecraft/Contracts/DenseDescriptor.hpp>
 #include <diffeo/diffeo.hpp>
+#include <odecraft/odecraft.hpp>
 
 
 

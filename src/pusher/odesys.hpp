@@ -1,9 +1,10 @@
 #pragma once
 
 #include <diffeo/diffeo.hpp>
-#include <contracts/particles.hpp>
 #include <odecraft/odecraft.hpp>
-#include "../interp/utils.hpp"
+
+#include <utils.hpp>
+#include <contracts/particles.hpp>
 
 using namespace geom;
 

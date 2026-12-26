@@ -1,11 +1,12 @@
 #pragma once
 
-#include "Octree.hpp"
-#include <diffeo/diffeo.hpp>
 #include <memory>
 
+#include <diffeo/diffeo.hpp>
 
-namespace oct{
+#include "interpolator.hpp"
+
+
 
 using namespace geom;
 
@@ -13,7 +14,6 @@ enum class MHD : uint8_t {
     Ideal,
     Resistive,
 };
-
 
 
 template<MHD Physics, typename MetricType>
@@ -28,7 +28,7 @@ public:
 
     EMInterpolator() = delete;
 
-    EMInterpolator(std::shared_ptr<Grid> grid, MetricType metric) : metric_(std::move(metric)) {
+    EMInterpolator(std::shared_ptr<OctGrid> grid, MetricType metric) : metric_(std::move(metric)) {
         FieldPool pool = this->init_pool();
 
         // Construct the oct-tree
@@ -93,7 +93,7 @@ protected:
         return pool;
     }
 
-    std::shared_ptr<oct::OctreeInterp> tree_;
+    std::shared_ptr<OctreeInterp> tree_;
 
 private:
     MetricType metric_{};
@@ -104,4 +104,3 @@ extern template class EMInterpolator<MHD::Ideal, adm::KerrMKS3D<Real>>;
 extern template class EMInterpolator<MHD::Resistive, adm::KerrMKS3D<Real>>;
 
 
-} // namespace oct
