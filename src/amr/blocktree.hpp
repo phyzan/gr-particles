@@ -250,7 +250,7 @@ public:
             for (size_t d = 0; d < Dim; ++d){
                 x[d] *= 2;              // child-local units
                 if (x[d] >= 1){         // upper half along d
-                    c |= 1 << d;
+                    c |= uint64_t{1} << d;
                     x[d] -= 1;
                 }
             }
@@ -422,7 +422,7 @@ public:
 
     T cell_size(size_t d, uint32_t amr_level) const {
         assert((d < Dim) && "dimension out of bounds");
-        return dx_root_[d] / (1 << amr_level);
+        return dx_root_[d] / (uint64_t{1} << amr_level);
     }
 
 private:
