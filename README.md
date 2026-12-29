@@ -128,14 +128,14 @@ where
 
 ```math
 \begin{aligned}
-\Gamma &= \sqrt{1 + \tilde{u}^i \tilde{u}_i} \\
+\Gamma &= \sqrt{1 + \tilde{u}^2} = \frac{1}{\sqrt{1 - v^2}} \\
 v^i &= \tilde{u}^i/\Gamma \\
 \epsilon_{ijk} &= \sqrt{\gamma}\,[ijk] \\
 \gamma &= \det(\gamma_{ij})
 \end{aligned}
 ```
 
-are the Lorentz factor and three-velocity of the particle measured by the Eulerian observer at $x^i$, and $E^i, B^i$ are the electric and magnetic fields measured by the same observer.
+are the Lorentz factor and three-velocity of the particle measured by the Eulerian observer at $x^i$, and $E^i, B^i$ are the electric and magnetic fields measured by the same observer. The full derivation is in [MATH.md](MATH.md#eq-34).
 
 In ideal MHD the electric field is $`E_i = -\epsilon_{ijk}\,v_\mathrm{fluid}^j B^k`$. When dealing with data interpolated on a grid, $E_i$ is computed at the particle from the interpolated $v_\mathrm{fluid}^i$ and $B^i$ (instead of interpolating it as a standalone field), so that $E_i B^i = 0$ there as well.
 
