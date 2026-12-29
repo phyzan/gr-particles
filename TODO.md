@@ -2,6 +2,24 @@
 
 Roughly in dependency order: block tree → ghost cells → finite differences → guiding-centre pusher. The other sections are independent.
 
+## Units and interface
+
+Some of the code assumes specific coordinate systems (e.g. periodicity in the third direction). even though it has templated `CoordSys`.
+This must be abstracted away, using boundary condition abstractions described below. Also, some utilities only work for BHAC data, and a lot of
+the interface is specific to BHAC units. For example, the input file should be able to work with KHARMA too, or be able to plug in an interface for
+other codes. Instead of [io], the BHAC or KHARMA-specific runtime parameters should be given as e.g. [bhac] or [kharma] sections,
+checking that only one of them is given, or something like [analytical_magnetic_field_setup_name] with its section parameters, to integrate in
+analytical setups.
+
+A Units class must be given, that has methods which convert the dimensionless scales into physical ones, given the input parameters concerning q/m, $\rho_0$ and the black hole mass.
+For example the class should be able to provide `units.length_scale()`, or convert physical units in input parameters to code units. The units class
+should be type-erased and different subclasses override its methods (methods not used in hot loops, only for performance non-critical tasks), since BHAC or KHARMA use slightly different conventions for units (absorbing sqrt(4 pi) in the magnetic field, or something similar).
+All conventions should be very clear, and each units class should make sure to explicitly document the form of the magnetic field it uses (for example, is the magnetic pressure B^2/2 or B^2/8pi ?), and how that relates to unit codes.
+
+The data read from each code, before integrating, should make sure they are stored in the Eulerian frame, or convert to it.
+
+Should be able to choose to integrate fluid lines instead of magnetic lines.
+
 ## Block tree
 
 Topology, boundary conditions and neighbours in [blocktree.hpp](src/amr/blocktree.hpp), which the [ghost cells](#ghost-cells) need.
