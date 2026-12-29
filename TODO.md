@@ -1,6 +1,27 @@
 # TODO
 
-Roughly in dependency order: ghost cells → finite differences → guiding-centre pusher. The other sections are independent.
+Roughly in dependency order: block tree → ghost cells → finite differences → guiding-centre pusher. The other sections are independent.
+
+## Block tree
+
+Topology, boundary conditions and neighbours in [blocktree.hpp](src/amr/blocktree.hpp), which the [ghost cells](#ghost-cells) need.
+
+- Topology, in the forest: each face is either glued to another face or open. A glued face is not a boundary, the domain continues through it.
+  - a gluing is a diagonal affine map $x'_d = s_d\,x_d + c_d$ with $s_d = \pm 1$, to a target face. The signs are also the parity of vector and covector components across it, e.g. $v^\vartheta \to -v^\vartheta$ at the pole.
+  - periodic is a helper that glues the two faces of a direction to each other with a shift by the period, so it cannot be set on one side only. The pole glues the axis to itself: $\vartheta' = -\vartheta$, $\phi' = \phi + \pi$.
+  - BHAC's $(s, \vartheta, \phi)$: $s$ open on both sides, $\vartheta$ pole-glued on both sides, $\phi$ periodic.
+  - one forest method, `resolve(x)`, applies the gluings and returns the mapped point, the signs $s_d$, and either inside or the open face it left through. `find_leaf`, the interpolation and the field lines use it, and nothing else assumes a coordinate system.
+- Boundary conditions, in each consumer, only for the open faces, since the right one depends on who asks, not on the grid:
+  - particles: stop (absorbing) or reflect, as an integrator event.
+  - field lines: end at the face.
+  - interpolation and ghost fill: clamp, or mirror for a reflecting face.
+  - finite differences: one-sided stencils.
+- Neighbours, found rather than stored:
+  - from the block's integer index at its level, step by $\pm 1$ in any of the $3^{\mathrm{Dim}} - 1$ directions (faces, edges and corners: the ghost cells need all of them).
+  - an index outside the domain goes through the gluings above. Across an open face there is no neighbour.
+  - then descend from the root to that index: the result is a block of the same level, a coarser leaf (prolongation), or a refined block whose leaves touch the face (restriction).
+  - BHAC keeps neighbouring levels within 2:1, so a neighbour is at most one level apart.
+  - if the lookups are too slow, cache the same-or-coarser neighbour per direction in each leaf, filled once by the static forest.
 
 ## Ghost cells
 
