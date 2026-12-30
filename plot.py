@@ -7,6 +7,20 @@ from matplotlib.patches import Patch
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
 from mpl_toolkits.mplot3d import Axes3D
 
+# All the colors of both the matplotlib and the html plot.
+# Use hex codes or CSS names ("black"): plotly does not know matplotlib names like "tab:blue".
+COLORS: dict[str, str] = {
+    "horizon": "black",
+    "singularity": "black",
+    "ergosphere": "blue",
+    "streamlines": "#9467bd",
+    "trajectory": "#1f77b4",
+    "start": "#2ca02c",
+    "end": "#d62728",
+    "time_cmap": "viridis", # matplotlib colormap, for a trajectory colored by time
+}
+
+
 def sks_to_cks(r: np.ndarray | float, theta: np.ndarray, phi: np.ndarray, spin: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     sinTheta = np.sin(theta)
     sinPhi = np.sin(phi)
@@ -36,16 +50,16 @@ def ergosphere_surface(spin: float, theta: np.ndarray, phi: np.ndarray):
 
 def draw_horizon(ax: Axes3D, spin: float, theta: np.ndarray, phi: np.ndarray):
     X, Y, Z = horizon_surface(spin, theta, phi)
-    ax.plot_surface(X, Y, Z, color="black", alpha=0.25, linewidth=0)
+    ax.plot_surface(X, Y, Z, color=COLORS["horizon"], alpha=0.25, linewidth=0)
 
-    ax.scatter(0, 0, 0, color="black", alpha=0.35, s=120, edgecolors="none")
-    return Patch(color="black", alpha=0.25, label=f"BH ($\\alpha = {spin:g}$)")
+    ax.scatter(0, 0, 0, color=COLORS["singularity"], alpha=0.35, s=120, edgecolors="none")
+    return Patch(color=COLORS["horizon"], alpha=0.25, label=f"BH ($\\alpha = {spin:g}$)")
 
 
 def draw_ergosphere(ax: Axes3D, spin: float, theta: np.ndarray, phi: np.ndarray):
     x, y, z = ergosphere_surface(spin, theta, phi)
-    ax.plot_surface(x, y, z, color="tab:orange", alpha=0.12, linewidth=0)
-    return Patch(color="tab:orange", alpha=0.12, label="Ergosphere")
+    ax.plot_surface(x, y, z, color=COLORS["ergosphere"], alpha=0.12, linewidth=0)
+    return Patch(color=COLORS["ergosphere"], alpha=0.12, label="Ergosphere")
 
 
 def read_output(path: str) -> tuple[dict[str, float], NDArray[np.float64], list[NDArray[np.float64]]]:
@@ -91,22 +105,22 @@ def plot_trajectory(ax: Axes3D, x: NDArray[np.float64], t: NDArray[np.float64] |
     Returns the legend handles.
     """
     if t is None:
-        ax.plot(x[0], x[1], x[2], color="tab:blue", linewidth=1.2)
+        ax.plot(x[0], x[1], x[2], color=COLORS["trajectory"], linewidth=1.2)
     else:
         points = x.T.reshape(-1, 1, 3)
         segments = np.concatenate([points[:-1], points[1:]], axis=1)
-        lc = Line3DCollection(segments, cmap="viridis", linewidth=1.2)
+        lc = Line3DCollection(segments, cmap=COLORS["time_cmap"], linewidth=1.2)
         lc.set_array(0.5 * (t[:-1] + t[1:]))
         ax.add_collection3d(lc)
         plt.colorbar(lc, ax=ax, shrink=0.6, pad=0.1, label="$t$ [M]")
 
-    ax.scatter(x[0, 0], x[1, 0], x[2, 0], color="tab:green", s=40, depthshade=False)
-    ax.scatter(x[0, -1], x[1, -1], x[2, -1], color="tab:red", s=40, depthshade=False)
+    ax.scatter(x[0, 0], x[1, 0], x[2, 0], color=COLORS["start"], s=40, depthshade=False)
+    ax.scatter(x[0, -1], x[1, -1], x[2, -1], color=COLORS["end"], s=40, depthshade=False)
 
     return [
-        Line2D([], [], color="tab:blue", label="Trajectory"),
-        Line2D([], [], marker="o", linestyle="", color="tab:green", label="Start"),
-        Line2D([], [], marker="o", linestyle="", color="tab:red", label="End"),
+        Line2D([], [], color=COLORS["trajectory"], label="Trajectory"),
+        Line2D([], [], marker="o", linestyle="", color=COLORS["start"], label="Start"),
+        Line2D([], [], marker="o", linestyle="", color=COLORS["end"], label="End"),
     ]
 
 
@@ -117,8 +131,8 @@ def plot_streamlines(ax: Axes3D, lines: list[NDArray[np.float64]]) -> list[Line2
     """
     if not lines:
         return []
-    ax.add_collection3d(Line3DCollection([line.T for line in lines], colors="tab:purple", linewidths=0.6, alpha=0.35))
-    return [Line2D([], [], color="tab:purple", linewidth=1, alpha=0.6, label=f"Magnetic field lines ({len(lines)})")]
+    ax.add_collection3d(Line3DCollection([line.T for line in lines], colors=COLORS["streamlines"], linewidths=0.6, alpha=0.35))
+    return [Line2D([], [], color=COLORS["streamlines"], linewidth=1, alpha=0.6, label=f"Magnetic field lines ({len(lines)})")]
 
 
 def clip(x: NDArray[np.float64], lim: float) -> NDArray[np.float64]:
@@ -159,20 +173,20 @@ def save_html(html: str, spin: float, x: NDArray[np.float64], streamlines: list[
                             marker={"color": color, "size": 5})
 
     fig = go.Figure()
-    fig.add_trace(surface(horizon_surface(spin, theta, phi), "black", 0.6, f"BH (α = {spin:g})"))
-    fig.add_trace(surface(ergosphere_surface(spin, theta, phi), "#ff7f0e", 0.2, "Ergosphere"))
+    fig.add_trace(surface(horizon_surface(spin, theta, phi), COLORS["horizon"], 0.6, f"BH (α = {spin:g})"))
+    fig.add_trace(surface(ergosphere_surface(spin, theta, phi), COLORS["ergosphere"], 0.2, "Ergosphere"))
 
     if streamlines:
         # One trace for all the lines: one trace per line would be far too slow
         joined = join_lines(streamlines)
         fig.add_trace(go.Scatter3d(x=joined[0], y=joined[1], z=joined[2], mode="lines", connectgaps=False, hoverinfo="skip", opacity=0.35,
-                                   line={"color": "#9467bd", "width": 1.5}, name=f"Magnetic field lines ({len(streamlines)})"))
+                                   line={"color": COLORS["streamlines"], "width": 1.5}, name=f"Magnetic field lines ({len(streamlines)})"))
 
     orbit = x.astype(np.float32)
     fig.add_trace(go.Scatter3d(x=orbit[0], y=orbit[1], z=orbit[2], mode="lines", connectgaps=False, name="Trajectory",
-                               line={"color": "#1f77b4", "width": 4}))
-    fig.add_trace(point(0, "#2ca02c", "Start"))
-    fig.add_trace(point(-1, "#d62728", "End"))
+                               line={"color": COLORS["trajectory"], "width": 4}))
+    fig.add_trace(point(0, COLORS["start"], "Start"))
+    fig.add_trace(point(-1, COLORS["end"], "End"))
 
     # Equal scaling on all axes, so the horizon is not distorted
     axis = {"range": [-lim, lim], "showspikes": False}
