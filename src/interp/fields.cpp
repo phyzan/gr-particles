@@ -24,19 +24,19 @@ size_t NameList::get_idx(std::string_view name) const {
 
 // ============================= FieldPool ============================
 
-void FieldPool::add_field(std::string name, IndexType topology){
-    // The names must be unique across all groups, not only within the group of `topology`
+void FieldPool::add_field(std::string name, IndexType index_type){
+    // The names must be unique across all groups, not only within the group of `index_type`
     if (std::ranges::find(names_, name) != names_.end()){
         throw DublicateFieldError("Duplicate field name '" + name + "'");
     }
-    auto tp = std::ranges::find(index_types_, topology);
-    if (tp == index_types_.end()){
-        tp = index_types_.emplace(index_types_.end(), topology); // The constructor validates the topology
+    auto pos = std::ranges::find(index_types_, index_type);
+    if (pos == index_types_.end()){
+        pos = index_types_.emplace(index_types_.end(), index_type); // The constructor validates the index type
         glob_idx_.emplace_back();
         field_maps_.emplace_back();
     }
-    const size_t tp_idx = tp - index_types_.begin();
-    field_maps_[tp_idx].add_name(name);
-    glob_idx_[tp_idx].push_back(names_.size());
+    const size_t group_idx = pos - index_types_.begin();
+    field_maps_[group_idx].add_name(name);
+    glob_idx_[group_idx].push_back(names_.size());
     names_.push_back(std::move(name));
 }

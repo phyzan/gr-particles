@@ -126,7 +126,7 @@ bool EMInterpolator<Physics, MetricType>::interp_requested(std::array<Real, N>& 
             coords.data, nx, tree_->grid()->leaf_xmin(leaf->get_id()),
             tree_->grid()->dx(leaf->get_amr_lvl()));
 
-        const TopologicalGroup& group = tree_->data()[0];
+        const FieldGroup& group = tree_->data()[0];
         FView5D<const Real> values = group.values();
         FView3D<const Real> view3d(nullptr, values.shape(), 3);
         for (size_t q = 0; q < N; ++q){

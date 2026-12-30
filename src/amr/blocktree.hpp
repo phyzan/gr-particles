@@ -549,49 +549,49 @@ public:
         return *leaf_array_[leaf_id];
     }
 
-    /// @brief Points per direction in a block for `topology`, e.g. meshblock + 1 along a face normal
-    std::array<size_t, Dim> npoints(const IndexType<Dim>& topology) const {
+    /// @brief Points per direction in a block for `index_type`, e.g. meshblock + 1 along a face normal
+    std::array<size_t, Dim> npoints(const IndexType<Dim>& index_type) const {
         const std::array<uint32_t, Dim> mb = this->meshblock();
         std::array<size_t, Dim> res{};
         for (size_t d = 0; d < Dim; ++d){
-            res[d] = static_cast<size_t>(mb[d]) + topology[d];
+            res[d] = static_cast<size_t>(mb[d]) + index_type[d];
         }
         return res;
     }
 
-    /// @brief Code coordinates of point `idx` of `topology` in the leaf with id `leaf_id`
-    std::array<T, Dim> coords(const std::array<size_t, Dim>& idx, const int32_t leaf_id, const IndexType<Dim>& topology) const {
-        return impl_coords(topology, this->leaf_xmin(leaf_id), this->dx(this->leaf(leaf_id).get_amr_lvl()), idx);
+    /// @brief Code coordinates of point `idx` of `index_type` in the leaf with id `leaf_id`
+    std::array<T, Dim> coords(const std::array<size_t, Dim>& idx, const int32_t leaf_id, const IndexType<Dim>& index_type) const {
+        return impl_coords(index_type, this->leaf_xmin(leaf_id), this->dx(this->leaf(leaf_id).get_amr_lvl()), idx);
     }
 
-    /// @brief f(i0, i1, ..., {coords}, {dx}) over every point of `topology` in the leaf with id `leaf_id`
-    /// (meshblock + topology per direction), the first index changing fastest
+    /// @brief f(i0, i1, ..., {coords}, {dx}) over every point of `index_type` in the leaf with id `leaf_id`
+    /// (meshblock + index_type per direction), the first index changing fastest
     template<typename F>
-    void for_ijk_coords(F&& f, const int32_t leaf_id, const IndexType<Dim>& topology) const {
+    void for_ijk_coords(F&& f, const int32_t leaf_id, const IndexType<Dim>& index_type) const {
         const std::array<T, Dim>& x_min = this->leaf_xmin(leaf_id);
         const std::array<T, Dim> dx = this->dx(this->leaf(leaf_id).get_amr_lvl());
         ndspan::for_each<ndspan::Fastest::Left>([&](const auto... idx){
-            const std::array<T, Dim> x = impl_coords(topology, x_min, dx, {idx...});
+            const std::array<T, Dim> x = impl_coords(index_type, x_min, dx, {idx...});
             f(idx..., x, dx);
-        }, this->npoints(topology));
+        }, this->npoints(index_type));
     }
 
-    /// @brief f(i0, i1, ...) over every point of `topology` in a block (meshblock + topology per direction),
+    /// @brief f(i0, i1, ...) over every point of `index_type` in a block (meshblock + index_type per direction),
     /// the first index changing fastest
     template<typename F>
-    void for_ijk(F&& f, const IndexType<Dim>& topology) const {
+    void for_ijk(F&& f, const IndexType<Dim>& index_type) const {
         ndspan::for_each<ndspan::Fastest::Left>([&](const auto... idx){
             f(idx...);
-        }, this->npoints(topology));
+        }, this->npoints(index_type));
     }
 
 private:
 
-    static std::array<T, Dim> impl_coords(const IndexType<Dim>& topology, const std::array<T, Dim>& x_min, const std::array<T, Dim>& dx, const std::array<size_t, Dim>& idx) {
+    static std::array<T, Dim> impl_coords(const IndexType<Dim>& index_type, const std::array<T, Dim>& x_min, const std::array<T, Dim>& dx, const std::array<size_t, Dim>& idx) {
         std::array<T, Dim> out;
         for (size_t d = 0; d < Dim; ++d){
             // cell-centred along d: half a cell in from the corner; face-centred: on the face
-            out[d] = x_min[d] + static_cast<T>(1 - topology[d]) * dx[d] / 2 + static_cast<T>(idx[d]) * dx[d];
+            out[d] = x_min[d] + static_cast<T>(1 - index_type[d]) * dx[d] / 2 + static_cast<T>(idx[d]) * dx[d];
         }
         return out;
     }

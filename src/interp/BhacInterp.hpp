@@ -138,7 +138,7 @@ private:
     static std::string staggered_name(int s);
 
     // bs^(s+1) sits on the faces normal to direction s
-    static IndexType face_topology(int s);
+    static IndexType face_index_type(int s);
 
     int cell_field_idx(const std::string& stored) const;
 
@@ -214,8 +214,8 @@ void DatFileReader::fill_staggered_bfield(Callable5D&& f) const {
     const std::array<uint32_t, 3> mb = this->grid()->meshblock();
     for (int l = 0; l < leaf_count_; ++l){
         for (int s = 0; s < 3; ++s){
-            std::array<int, 3> tp{}; // Zero-initialized
-            tp[s] = 1;
+            std::array<int, 3> index_type{}; // Zero-initialized
+            index_type[s] = 1;
             // The faces of a leaf come after all of its cell-centred fields
             const std::streamoff offset = l * block_bytes_ + 8 * static_cast<std::streamoff>(ncells_) * nw_
                                         + 8 * static_cast<std::streamoff>(nfaces_) * s;
@@ -225,14 +225,14 @@ void DatFileReader::fill_staggered_bfield(Callable5D&& f) const {
             FView3D<double> values(buffer.data(), mb[0] + 1, mb[1] + 1, mb[2] + 1);
             for_each<Fastest::Left>(
                 [&](const int i, const int j, const int k){
-                    f(i, j, k, l, s) = values(i + 1 - tp[0], j + 1 - tp[1], k + 1 - tp[2]);
+                    f(i, j, k, l, s) = values(i + 1 - index_type[0], j + 1 - index_type[1], k + 1 - index_type[2]);
                 },
-            mb[0] + tp[0], mb[1] + tp[1], mb[2] + tp[2]);
+            mb[0] + index_type[0], mb[1] + index_type[1], mb[2] + index_type[2]);
         }
     }
 }
 
 
 // TODO Optimize cache locality, maybe by rearranging the order
-// that data is stored in a topological group.
+// that data is stored in an index-type group.
 // Maybe (i, j, k, var, block) -> (var, i, j, k, block)

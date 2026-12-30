@@ -310,7 +310,7 @@ BhacInterp<Physics>::BhacInterp(const DatFileReader& reader, const Real mks_h, c
             }
         }
         for (int s = 0; s < 3 && reader.has_staggered_bfield(); ++s){
-            pool.add_field(staggered_name(s), face_topology(s));
+            pool.add_field(staggered_name(s), face_index_type(s));
         }
     }
     
@@ -396,10 +396,10 @@ std::string BhacInterp<Physics>::staggered_name(const int s){
 }
 
 template<MHD Physics>
-IndexType BhacInterp<Physics>::face_topology(const int s){
-    IndexType topology{0, 0, 0};
-    topology.set(s, 1);
-    return topology;
+IndexType BhacInterp<Physics>::face_index_type(const int s){
+    IndexType index_type{0, 0, 0};
+    index_type.set(s, 1);
+    return index_type;
 }
 
 template<MHD Physics>
@@ -420,10 +420,10 @@ void BhacInterp<Physics>::load(const DatFileReader& reader, const std::string& n
 
 template<MHD Physics>
 void BhacInterp<Physics>::load_staggered_bfield(const DatFileReader& reader){
-    std::array<FView5D<Real>, 3> values{this->tree_->values(face_topology(0)), this->tree_->values(face_topology(1)), this->tree_->values(face_topology(2))};
+    std::array<FView5D<Real>, 3> values{this->tree_->values(face_index_type(0)), this->tree_->values(face_index_type(1)), this->tree_->values(face_index_type(2))};
     std::array<int, 3> q;
     for (int s = 0; s < 3; ++s){
-        q[s] = this->tree_->find_group(face_topology(s))->field_idx(staggered_name(s));
+        q[s] = this->tree_->find_group(face_index_type(s))->field_idx(staggered_name(s));
     }
     reader.fill_staggered_bfield([&](const int i, const int j, const int k, const int l, const int s) -> Real& {
         return values[s](i, j, k, q[s], l);

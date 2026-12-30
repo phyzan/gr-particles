@@ -12,43 +12,42 @@
 #include "interpolator.hpp"
 
 
-// ========================== TopologicalGroup ==========================
+// ========================== FieldGroup ==========================
 
-TopologicalGroup::TopologicalGroup(NameList fields, IndexType topology, std::array<uint32_t, 3> meshblock, size_t leaf_count) : field_map_(std::move(fields)), topology_(topology) {
+FieldGroup::FieldGroup(NameList fields, IndexType index_type, std::array<uint32_t, 3> meshblock, size_t leaf_count) : field_map_(std::move(fields)), index_type_(index_type) {
     const auto& mb = meshblock;
-    const auto& tp = topology_;
-    values_.resize(mb[0] + tp[0], mb[1] + tp[1], mb[2] + tp[2], this->nvars(), leaf_count);
+    values_.resize(mb[0] + index_type[0], mb[1] + index_type[1], mb[2] + index_type[2], this->nvars(), leaf_count);
 }
 
-FView5D<const Real> TopologicalGroup::values() const {
+FView5D<const Real> FieldGroup::values() const {
     return values_.view();
 }
 
-FView4D<const Real> TopologicalGroup::values(const size_t leaf) const {
-    return const_cast<TopologicalGroup*>(this)->values(leaf);
+FView4D<const Real> FieldGroup::values(const size_t leaf) const {
+    return const_cast<FieldGroup*>(this)->values(leaf);
 }
 
-const std::vector<std::string>& TopologicalGroup::names() const {
+const std::vector<std::string>& FieldGroup::names() const {
     return field_map_.names();
 }
 
-IndexType TopologicalGroup::topology() const {
-    return topology_;
+IndexType FieldGroup::index_type() const {
+    return index_type_;
 }
 
-size_t TopologicalGroup::field_idx(std::string_view name) const {
+size_t FieldGroup::field_idx(std::string_view name) const {
     return field_map_.get_idx(name);
 }
 
-size_t TopologicalGroup::nvars() const {
+size_t FieldGroup::nvars() const {
     return field_map_.size();
 }
 
-FView5D<Real> TopologicalGroup::values() {
+FView5D<Real> FieldGroup::values() {
     return values_.view();
 }
 
-FView4D<Real> TopologicalGroup::values(const size_t leaf) {
+FView4D<Real> FieldGroup::values(const size_t leaf) {
     assert((leaf < this->values_.shape(4)) && "Leaf index out of bounds");
     return FView4D<Real>{values_.ptr(0, 0, 0, 0, leaf), values_.shape(0), values_.shape(1), values_.shape(2), values_.shape(3)};
 }
@@ -66,14 +65,14 @@ bool OctreeInterp::interp_all(Real* out, const std::array<Real, 3> coords) const
     const std::array<Real, 3>& xmin = grid_->leaf_xmin(leaf_idx);
     const std::array<uint32_t, 3> nx = grid_->meshblock();
 
-    field_pool_.per_topology([&](
-        IndexType topology,
+    field_pool_.per_index_type([&](
+        IndexType index_type,
         const NameList& /*fields*/,
         const std::vector<size_t>& glob_idx,
-        const TopologicalGroup& group){
-            // The stencil and the weights depend only on the topology, so the whole group shares them
+        const FieldGroup& group){
+            // The stencil and the weights depend only on the index type, so the whole group shares them
             std::array<Real, 8> weight;
-            const std::array<std::array<size_t, 2>, 3> cell = fill_weight(weight, topology, coords, nx, xmin, dxl);
+            const std::array<std::array<size_t, 2>, 3> cell = fill_weight(weight, index_type, coords, nx, xmin, dxl);
             FView5D<const Real> values = group.values();
             FView3D<const Real> view3d(nullptr, values.shape(0), values.shape(1), values.shape(2));
             for (size_t q = 0; q < group.nvars(); ++q){
@@ -137,8 +136,8 @@ size_t OctreeInterp::field_idx(std::string_view name) const {
     return static_cast<size_t>(iter - this->fields().begin());
 }
 
-const TopologicalGroup* OctreeInterp::find_group(IndexType topology) const {
-    auto group = std::ranges::find(data_, topology, &TopologicalGroup::topology);
+const FieldGroup* OctreeInterp::find_group(IndexType index_type) const {
+    auto group = std::ranges::find(data_, index_type, &FieldGroup::index_type);
     if (group == data_.end()){
         return nullptr;
     } else {
@@ -146,34 +145,34 @@ const TopologicalGroup* OctreeInterp::find_group(IndexType topology) const {
     }
 }
 
-const std::vector<TopologicalGroup>& OctreeInterp::data() const {
+const std::vector<FieldGroup>& OctreeInterp::data() const {
     return data_;
 }
 
-FView5D<Real> OctreeInterp::values(IndexType topology) & {
-    TopologicalGroup* group = this->try_find_group(topology);
+FView5D<Real> OctreeInterp::values(IndexType index_type) & {
+    FieldGroup* group = this->try_find_group(index_type);
     return group->values();
 }
 
-FView4D<Real> OctreeInterp::values(IndexType topology, size_t leaf) & {
-    TopologicalGroup* group = this->try_find_group(topology);
+FView4D<Real> OctreeInterp::values(IndexType index_type, size_t leaf) & {
+    FieldGroup* group = this->try_find_group(index_type);
     return group->values(leaf);
 }
 
-const TopologicalGroup* OctreeInterp::try_find_group(IndexType topology) const {
-    if (const auto* group = this->find_group(topology)){
+const FieldGroup* OctreeInterp::try_find_group(IndexType index_type) const {
+    if (const auto* group = this->find_group(index_type)){
         return group;
     } else {
         std::ostringstream message;
-        message << "Group with index type {" << +topology[0] << " " << +topology[1] << " " << +topology[2] << "} not registered";
+        message << "Group with index type {" << +index_type[0] << " " << +index_type[1] << " " << +index_type[2] << "} not registered";
         throw std::runtime_error(message.str());
     }
 }
 
-TopologicalGroup* OctreeInterp::try_find_group(IndexType topology) {
-    return const_cast<TopologicalGroup*>(std::as_const(*this).try_find_group(topology));
+FieldGroup* OctreeInterp::try_find_group(IndexType index_type) {
+    return const_cast<FieldGroup*>(std::as_const(*this).try_find_group(index_type));
 }
 
-TopologicalGroup* OctreeInterp::find_mut_group(IndexType topology) {
-    return const_cast<TopologicalGroup*>(this->find_group(topology));
+FieldGroup* OctreeInterp::find_mut_group(IndexType index_type) {
+    return const_cast<FieldGroup*>(this->find_group(index_type));
 }

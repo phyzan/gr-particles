@@ -12,26 +12,26 @@
 using OctGrid = oct::StaticBlockForest<Real, 3>;
 
 /**
- * @brief Allocates large 5D arrays as data(i, j, k, field, leaf), for each field of a common topology and a given number of leaves of an OctForest
+ * @brief Allocates large 5D arrays as data(i, j, k, field, leaf), for each field of a common index type and a given number of leaves of an OctForest
  * @note Thread-safe
  */
-class TopologicalGroup{
+class FieldGroup{
 public:
-    TopologicalGroup() = delete;
-    TopologicalGroup(const TopologicalGroup&) = delete;
-    TopologicalGroup& operator=(const TopologicalGroup&) = delete;
-    TopologicalGroup(TopologicalGroup&&) = default;
-    TopologicalGroup& operator=(TopologicalGroup&&) = default;
-    ~TopologicalGroup() = default;
+    FieldGroup() = delete;
+    FieldGroup(const FieldGroup&) = delete;
+    FieldGroup& operator=(const FieldGroup&) = delete;
+    FieldGroup(FieldGroup&&) = default;
+    FieldGroup& operator=(FieldGroup&&) = default;
+    ~FieldGroup() = default;
 
-    TopologicalGroup(NameList fields, IndexType topology, std::array<uint32_t, 3> meshblock, size_t leaf_count);
+    FieldGroup(NameList fields, IndexType index_type, std::array<uint32_t, 3> meshblock, size_t leaf_count);
 
     // Valid for the lifetime of the group
     FView5D<const Real> values() const LIFETIMEBOUND;
     FView4D<const Real> values(size_t leaf) const LIFETIMEBOUND;
 
     const StringList&   names() const;
-    IndexType           topology() const;
+    IndexType           index_type() const;
     size_t              field_idx(std::string_view name) const;
     size_t              nvars() const;
 
@@ -41,13 +41,13 @@ public:
 
 private:
     NameList field_map_; // maps field names to their index (and reversely), where the index depends on the order the field name was appended.
-    IndexType topology_; // ID of the TopologicalGroup
+    IndexType index_type_; // ID of the FieldGroup
     FArray5D<Real> values_{}; // values(i, j, k, var, leaf) = Real
 };
 
 
 /**
- * @brief Stores data for many fields of any topology along with their OctGrid
+ * @brief Stores data for many fields of any index type along with their OctGrid
  * and interpolates efficiently on demand
  * @note Thread-safe, use with shared_ptr
  */
@@ -66,12 +66,12 @@ public:
         const std::array<uint32_t, 3> mb = this->grid()->meshblock();
         const size_t leaf_count = this->grid()->leaf_count();
 
-        field_pool_.per_topology(
-            [&](const IndexType& topology, NameList field_map, const auto& /**/){
-                // appending a new TopologicalGroup,
+        field_pool_.per_index_type(
+            [&](const IndexType& index_type, NameList field_map, const auto& /**/){
+                // appending a new FieldGroup,
                 // each one requiring large memory allocation
-                data_.emplace_back(std::move(field_map), topology, mb, leaf_count);
-                TopologicalGroup& group = data_.back();
+                data_.emplace_back(std::move(field_map), index_type, mb, leaf_count);
+                FieldGroup& group = data_.back();
                 group.values().fill(std::numeric_limits<Real>::quiet_NaN());
             }
         );
@@ -97,30 +97,30 @@ public:
 
     size_t field_idx(std::string_view name) const;
 
-    const TopologicalGroup* find_group(IndexType topology) const;
+    const FieldGroup* find_group(IndexType index_type) const;
 
-    const std::vector<TopologicalGroup>& data() const;
+    const std::vector<FieldGroup>& data() const;
 
     // ----------- MODIFIERS -----------
 
-    // Non-owning, non-resizable, but mutable view of all the data in a topological group
+    // Non-owning, non-resizable, but mutable view of all the data in an index-type group
     // view(i, j, k, var, leaf), `i` changes fastest.
     // Valid for the lifetime of this object
-    FView5D<Real> values(IndexType topology) & LIFETIMEBOUND;
-    FView4D<Real> values(IndexType topology, size_t leaf) & LIFETIMEBOUND;
+    FView5D<Real> values(IndexType index_type) & LIFETIMEBOUND;
+    FView4D<Real> values(IndexType index_type, size_t leaf) & LIFETIMEBOUND;
 
-    FView5D<Real> values(IndexType topology) && = delete; // The view would dangle at the end of the expression
-    FView4D<Real> values(IndexType topology, size_t leaf) && = delete;
+    FView5D<Real> values(IndexType index_type) && = delete; // The view would dangle at the end of the expression
+    FView4D<Real> values(IndexType index_type, size_t leaf) && = delete;
 
 private:
     std::shared_ptr<OctGrid> grid_;
     FieldPool field_pool_;
     // Main 3D data for each variable in every leaf
-    std::vector<TopologicalGroup> data_; // For different IndexTypes
+    std::vector<FieldGroup> data_; // For different IndexTypes
 
-    const TopologicalGroup* try_find_group(IndexType topology) const;
+    const FieldGroup* try_find_group(IndexType index_type) const;
 
-    TopologicalGroup* try_find_group(IndexType topology);
+    FieldGroup* try_find_group(IndexType index_type);
 
-    TopologicalGroup* find_mut_group(IndexType topology);
+    FieldGroup* find_mut_group(IndexType index_type);
 };
