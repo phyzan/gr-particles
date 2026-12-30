@@ -61,7 +61,7 @@ public:
         Past the edges along s and vartheta the field is the one on the edge, so that a line crosses them smoothly.
         */
         for (size_t d = 0; d < 2; ++d){ // the interpolator wraps phi_ks by itself
-            x[d] = std::clamp(x[d], xmin[d], std::nextafter(xmax[d], xmin[d])); // the grid is half-open
+            x[d] = std::clamp(x[d], xmin[d], xmax[d]);
         }
         out.fastor().fill(0);
         interpolator_.interp_b(out, x);

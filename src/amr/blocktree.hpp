@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -235,7 +236,8 @@ public:
         }
     }
 
-    // The leaf containing `x`, normalized to [0, 1]
+    // The leaf containing `x`, normalized to [0, 1], or nullptr outside of it. A block contains its whole closed
+    // box, faces included. A point on the face between two leaves is assigned to the upper one.
     BlockTree* find_leaf(const std::array<T, Dim>& x) {
         return const_cast<BlockTree*>(static_cast<const BlockTree*>(this)->find_leaf(x));
     }
@@ -247,6 +249,7 @@ public:
         const BlockTree* node = this;
         while (!node->is_leaf()){
             size_t c = 0; // c = ic1 + 2*ic2 + 4*ic3 + ...
+            // Exact, no roundoff: doubling only changes the exponent, and x - 1 is exact for x in [1, 2] (Sterbenz)
             for (size_t d = 0; d < Dim; ++d){
                 x[d] *= 2;              // child-local units
                 if (x[d] >= 1){         // upper half along d
@@ -331,7 +334,8 @@ public:
                 throw std::invalid_argument("The block size must divide the mesh evenly");
             }
             nb[d] = mesh[d] / meshblock[d];
-            dx_root_[d] = (xmax[d] - xmin[d]) / mesh[d];
+            length_[d] = xmax[d] - xmin[d];
+            dx_root_[d] = length_[d] / mesh[d];
         }
 
         // Allocate all base oct-trees
@@ -370,20 +374,37 @@ public:
         }
     }
     
-    // The leaf containing `x` (code coordinates), or nullptr outside the domain [x_low, x_high)
+    /*
+    The leaf containing `x` (code coordinates), or nullptr outside the closed domain [x_low, x_high].
+    A leaf contains its whole closed box. A point on the face between two leaves is assigned to the upper one, and
+    a point on the domain's upper face, which has no block above it, to the last one.
+    Purely geometric: it knows nothing of periodicity or any other boundary condition, so the leaf
+    always contains the `x` that was given (up to roundoff, as the interior faces are computed).
+    */
     const BlockTree<T, Dim>* find_leaf(const std::array<T, Dim>& x) const {
-        std::array<size_t, Dim> ib{}; // root block containing x
-        std::array<T, Dim> local{}; // x within that root block, normalized to [0, 1)
+        std::array<size_t, Dim> block_idx{}; // root block containing x
+        std::array<T, Dim> local{}; // x within that root block, normalized to [0, 1]
         for (size_t d = 0; d < Dim; ++d){
-            const size_t nb = roots_.shape(d);
-            const T q = static_cast<T>(nb) * (x[d] - x_low_[d]) / (x_high_[d] - x_low_[d]); // in root block widths
-            if (!(q >= 0 && q < static_cast<T>(nb))){ //NOLINT half-open; also false for NaN
+            // if nan/inf or outside the domain, return nullptr
+            if (!std::isfinite(x[d]) || x[d] < x_low_[d] || x[d] > x_high_[d]){
                 return nullptr;
             }
-            ib[d] = static_cast<size_t>(q);
-            local[d] = q - static_cast<T>(ib[d]); // exact: q and ib[d] are within a factor of 2
+
+            const size_t nb = roots_.shape(d);
+            // In root block widths. At x_high or just below it, it may round slightly above nb
+            const T q = std::min(static_cast<T>(nb) * (x[d] - x_low_[d]) / length_[d], static_cast<T>(nb));
+            block_idx[d] = std::min<size_t>(static_cast<size_t>(q), nb - 1); // if q == nb, the last block (local[d] = 1)
+            /*
+            The following subtraction adds no rounding error.
+            By the Sterbenz lemma, if x and y are within a factor of 2 of each other,
+            their subtraction gives an exact result.
+            Since block_idx[d] <= q <= block_idx[d] + 1, that holds except
+            for block_idx[d] == 0, in which case the subtraction is trivial
+            so still exact.
+            */
+            local[d] = q - static_cast<T>(block_idx[d]);
         }
-        const BlockTree<T, Dim>* tree = &roots_.getElem(ib.data());
+        const BlockTree<T, Dim>* tree = &roots_.getElem(block_idx.data());
         return tree->find_leaf(local);
     }
 
@@ -428,6 +449,7 @@ public:
 private:
     std::array<T, Dim> x_low_{};
     std::array<T, Dim> x_high_{};
+    std::array<T, Dim> length_{}; // caches x_high_ - x_low_
     std::array<T, Dim> dx_root_{}; // derived
     std::array<uint32_t, Dim> meshblock_{}; // e.g. 16 8 8
 protected:

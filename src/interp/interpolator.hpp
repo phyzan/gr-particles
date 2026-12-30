@@ -81,6 +81,8 @@ public:
     // field index. Returns false, leaving `out` untouched, if coords is outside the grid.
     bool interp_all(Real* out, std::array<Real, 3> coords) const;
 
+    // The trilinear weights `out` and the stencil {lower, upper} per direction, of a point in the leaf with lower corner
+    // `xmin`, `nx` cells and cell size `dx`. `coords` may be anywhere in the leaf's closed box, both faces included.
     static std::array<std::array<size_t, 2>, 3> fill_weight(std::array<Real, 8>& out, IndexType index_type, std::array<Real, 3> coords, std::array<uint32_t, 3> nx, std::array<Real, 3> xmin, std::array<Real, 3> dx);
 
     static Real interp_single(FView3D<const Real> values, const std::array<Real, 8>& weight, const std::array<std::array<size_t, 2>, 3>& cell);

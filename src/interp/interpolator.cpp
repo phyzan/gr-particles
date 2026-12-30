@@ -91,7 +91,11 @@ std::array<std::array<size_t, 2>, 3> OctreeInterp::fill_weight(std::array<Real, 
     std::array<Real, 3> w; // weight of the upper index along d
     for (size_t d = 0; d < 3; ++d){
         const auto n = static_cast<int64_t>(nx[d]) + index_type[d]; // stored points along d
-        const Real t = (coords[d] - xmin[d]) / dx[d] - 0.5 * (1 - index_type[d]); // in storage indices
+        const Real u = (coords[d] - xmin[d]) / dx[d]; // in cells from the leaf's lower face
+        // The clamping below would hide coordinates of another leaf. The tolerance is for roundoff, as xmin is computed.
+        // It is not a hard constraint: find_leaf is the one that checks the domain bounds, exactly.
+        assert(u >= -1e-6 && u <= nx[d] + 1e-6 && "coords are not in this leaf");
+        const Real t = u - 0.5 * (1 - index_type[d]); // in storage indices
         const auto lower = static_cast<int64_t>(std::floor(t)); // may be -1 near the lower block border
         w[d] = t - static_cast<Real>(lower);
         // Clamped into the block: exact along face-centred directions, where both block faces are stored.

@@ -24,26 +24,67 @@ Should be able to choose to integrate fluid lines instead of magnetic lines.
 
 Topology, boundary conditions and neighbours in [blocktree.hpp](src/amr/blocktree.hpp), which the [ghost cells](#ghost-cells) need.
 
-- Topology, in the forest: each face is either glued to another face or open. A glued face is not a boundary, the domain continues through it.
-  - a gluing is a diagonal affine map $x'_d = s_d\,x_d + c_d$ with $s_d = \pm 1$, to a target face. The signs are also the parity of vector and covector components across it, e.g. $v^\vartheta \to -v^\vartheta$ at the pole.
-  - periodic is a helper that glues the two faces of a direction to each other with a shift by the period, so it cannot be set on one side only. The pole glues the axis to itself: $\vartheta' = -\vartheta$, $\phi' = \phi + \pi$.
-  - BHAC's $(s, \vartheta, \phi)$: $s$ open on both sides, $\vartheta$ pole-glued on both sides, $\phi$ periodic.
-  - one forest method, `resolve(x)`, applies the gluings and returns the mapped point, the signs $s_d$, and either inside or the open face it left through. `find_leaf`, the interpolation and the field lines use it, and nothing else assumes a coordinate system.
-- Boundary conditions, in each consumer, only for the open faces, since the right one depends on who asks, not on the grid:
-  - particles: stop (absorbing) or reflect, as an integrator event.
-  - field lines: end at the face.
-  - interpolation and ghost fill: clamp, or mirror for a reflecting face.
-  - finite differences: one-sided stencils.
-- Neighbours, found rather than stored:
-  - from the block's integer index at its level, step by $\pm 1$ in any of the $3^{\mathrm{Dim}} - 1$ directions (faces, edges and corners: the ghost cells need all of them).
-  - an index outside the domain goes through the gluings above. Across an open face there is no neighbour.
-  - then descend from the root to that index: the result is a block of the same level, a coarser leaf (prolongation), or a refined block whose leaves touch the face (restriction).
-  - BHAC keeps neighbouring levels within 2:1, so a neighbour is at most one level apart.
-  - if the lookups are too slow, cache the same-or-coarser neighbour per direction in each leaf, filled once by the static forest.
+Already in place, and to be kept: `find_leaf` is purely geometric. A leaf contains its whole closed box, a point on a face between two leaves goes to the upper one, and the domain's upper face belongs to the last block. So a leaf always contains the coordinates it was found with, and everything below happens before `find_leaf` is called.
+
+### 1. Topology
+
+Each face of the forest is either open or glued to another face. A glued face is not a boundary, the domain continues through it. Given to the `BlockForest` constructor, with no change in behaviour until step 3.
+
+- A gluing stores the target face, whether the direction is reversed, and the shift along the other directions as a fraction of the domain. No floating-point offsets, so that `resolve` and the neighbours share one description.
+- Two helpers, so that a gluing cannot be set on one side only by mistake:
+  - periodic: glues the two faces of a direction to each other. The period is always `x_high - x_low`.
+  - pole: glues a face to itself, reversed, with a shift of 1/2 in $\phi$.
+- BHAC's $(s, \vartheta, \phi)$, set by its reader: $s$ open on both sides, $\vartheta$ a pole on both sides, $\phi$ periodic.
+- Checks: a pole needs its shifted direction to be periodic, with an even number of root blocks. That $\phi$ spans $2\pi$ is checked by the reader, as the forest knows no coordinate system.
+- A $\phi$ wedge (less than $2\pi$) can be periodic with its own width, but only if chosen explicitly, and not together with a pole.
+
+### 2. `resolve(x)`
+
+A method of the forest, which returns the mapped point, a sign $s_d = \pm 1$ per direction ($-1$ if reversed), and either inside or the open face it left through.
+
+- Periodic: `x_low + fmod(x - x_low, x_high - x_low)`, corrected for negative values, so that `x_high` gives exactly `x_low`.
+- Pole: $\vartheta \to 2\vartheta_\mathrm{face} - \vartheta$, $\phi \to \phi + \pi$, $s_\vartheta \to -s_\vartheta$. A point exactly on the face is inside, and stays as it is.
+- Poles before periodic directions, since they shift $\phi$.
+- Tests: $\phi = 2\pi$ gives exactly 0, crossing the same pole twice gives back the point, points inside are unchanged (except on the upper face of a periodic direction), any number of periods away works.
+
+### 3. Use it
+
+One caller at a time, after which nothing else assumes a coordinate system:
+
+- `interp_requested` ([em_interp.cpp](src/interp/em_interp.cpp)): replaces the hardcoded $2\pi$ wrapping of the third direction. For $\phi$ alone, the results should not change beyond roundoff.
+- Past a pole the interpolation now fails, and the particle's fields are NaN. With `resolve` it returns a value, so the signs must be right:
+  - vector and covector components are multiplied by $s_d$, inside the interpolator and not by its callers.
+  - cross products also need the orientation $\prod_d s_d$: past a pole the coordinates are left-handed, but `sqrt_gdet` is always positive. This concerns $E = -v \times B$ in [grid_to_native.hpp](src/pusher/grid_to_native.hpp) and $u \times B$ in [odesys.hpp](src/pusher/odesys.hpp), when integrating in mks or sks. In cks the grid coordinates never leave the domain through a pole.
+  - `interp_em` computes $E$ by itself: from the fields and the metric at the mapped point, with the signs applied last.
+- Field lines ([streamlines.hpp](src/integrate/streamlines.hpp)): drop the clamp in $\vartheta$, so that the lines cross the pole. In $s$, see below.
+- Test: the same orbit in sks and cks, passing near and over the pole.
+
+### 4. Boundary conditions
+
+In each consumer, only for the open faces, since the right one depends on who asks, not on the grid:
+
+- particles: stop (absorbing) or reflect, as an integrator event.
+- field lines: end at the face.
+- interpolation and ghost fill: clamp, or mirror for a reflecting face.
+- finite differences: one-sided stencils.
+
+### 5. Neighbours
+
+Found from integer indices, never from the coordinates of a face: a point on a face has one owner, while the neighbour depends on the direction it is crossed in.
+
+- From the block's integer index at its level, step by $\pm 1$ in any of the $3^{\mathrm{Dim}} - 1$ directions (faces, edges and corners: the ghost cells need all of them).
+- An index outside the domain goes through the same gluings, exactly. With $N$ blocks along the direction at that level, and poles before periodic directions again:
+  - periodic: $i \to i \bmod N$ (non-negative),
+  - lower pole: $i \to -1 - i$, upper pole: $i \to 2N - 1 - i$, both with $i_\phi \to i_\phi + N_\phi/2$,
+  - open: no neighbour.
+- Then descend from the root to that index, reading its bits: `find_block(idx, lvl)`, separate from `find_leaf`. The result is a block of the same level, a coarser leaf (prolongation), or a refined block whose leaves touch the face (restriction).
+- BHAC keeps neighbouring levels within 2:1, so a neighbour is at most one level apart.
+- A neighbour is the block and the signs $s_d$, not only a pointer: past a pole, the ghost cells are filled in reverse order along $\vartheta$, and the $\vartheta$-components change sign.
+- Stored in `StaticBlockForest` by leaf id, filled once at construction. Not in `BlockTree`, where `refine` and `coarsen` would invalidate it.
 
 ## Ghost cells
 
-Each block is stored without its neighbours' data, so the interpolation clamps its stencil inside the block (`fill_weight` in [Octree.cpp](src/interp/Octree.cpp)): within half a cell of a block face, cell-centred fields are held at their edge value. This affects every interpolated field now, for the particles and the field lines, and finite differences need the neighbours too.
+Each block is stored without its neighbours' data, so the interpolation clamps its stencil inside the block (`fill_weight` in [interpolator.cpp](src/interp/interpolator.cpp)): within half a cell of a block face, cell-centred fields are held at their edge value. This affects every interpolated field now, for the particles and the field lines, and finite differences need the neighbours too.
 
 - Pad each block with ghost cells, filled from its neighbours:
   - same AMR level: copy,
@@ -105,4 +146,4 @@ For large $|q/m|$, where resolving every gyration is too expensive (see [Choosin
 
 - `get_vector_field` ([streamlines.hpp](src/integrate/streamlines.hpp)): take the finite-difference scale as one `Real`, filled into every component. As `Coordinates`, a missing component silently becomes 0, and the run aborts with "The scale of the state must be positive across all elements".
 - README: write the "scope, status and limitations" section.
-- Performance: the data layout of the interpolation, for cache locality. See the TODO comments in [BhacInterp.hpp](src/interp/BhacInterp.hpp) and [Octree.cpp](src/interp/Octree.cpp).
+- Performance: the data layout of the interpolation, for cache locality. See the TODO comments in [BhacInterp.hpp](src/interp/BhacInterp.hpp) and [interpolator.cpp](src/interp/interpolator.cpp).
