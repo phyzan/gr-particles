@@ -18,3 +18,8 @@ cmake_install.cmake
 # IDE
 .vscode/
 .idea/
+
+# output
+*.html
+*.txt
+*.csv
