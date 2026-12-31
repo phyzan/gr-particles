@@ -147,3 +147,8 @@ For large $|q/m|$, where resolving every gyration is too expensive (see [Choosin
 - `get_vector_field` ([streamlines.hpp](src/integrate/streamlines.hpp)): take the finite-difference scale as one `Real`, filled into every component. As `Coordinates`, a missing component silently becomes 0, and the run aborts with "The scale of the state must be positive across all elements".
 - README: write the "scope, status and limitations" section.
 - Performance: the data layout of the interpolation, for cache locality. See the TODO comments in [BhacInterp.hpp](src/interp/BhacInterp.hpp) and [interpolator.cpp](src/interp/interpolator.cpp).
+
+
+## Spacetime
+
+A manifold-like object could be a struct that is described fully by a metric + topology. This is all analytical, and could be used as a template parameter. Then, grids or other classes could accordingly discretize or find neighbors, or in general mirror the analytical properties of a spacetime numerically.

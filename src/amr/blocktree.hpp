@@ -27,10 +27,10 @@ using FViewND = ndspan::FViewND<T, Dim>;
 template<typename T, size_t Dim>
 class BlockTree;
 
-template<typename T, size_t Dim>
+template<typename T, typename Topo>
 class BlockForest;
 
-template<typename T, size_t Dim>
+template<typename T, typename Topo>
 class StaticBlockForest;
 // -------------------------------------------------------
 
@@ -284,7 +284,8 @@ public:
         return this->id_;
     }
 
-    void set_id(detail::Key<StaticBlockForest<T, Dim>>, int32_t new_id){
+    template<typename Topo>
+    void set_id(detail::Key<StaticBlockForest<T, Topo>>, int32_t new_id){
         this->id_ = new_id;
     }
 
@@ -314,9 +315,11 @@ private:
 
 
 /// @brief class representing an rectangular array of base tree-leaves, where each is refinable
-template<typename T, size_t Dim>
+template<typename T, typename Topo>
 class BlockForest{
 public:
+    static constexpr size_t Dim = Topo::Dim;
+    static constexpr Topo topology{};
 
     // Every root block starts as a level-0 leaf
     BlockForest(
@@ -325,7 +328,6 @@ public:
         std::array<uint32_t, Dim> mesh, // base resolution of the whole domain, e.g. 96 48 48
         std::array<uint32_t, Dim> meshblock // cells per block, e.g. 16 8 8
     ) : x_low_(xmin), x_high_(xmax), meshblock_(meshblock) {
-        std::array<uint32_t, Dim> nb{}; // root blocks per direction
         for (size_t d = 0; d < Dim; ++d){
             if (!(xmax[d] > xmin[d])){ // also rejects NaN
                 throw std::invalid_argument("xmax must be greater than xmin in every direction");
@@ -333,13 +335,17 @@ public:
             if (mesh[d] == 0 || meshblock[d] == 0 || mesh[d] % meshblock[d] != 0){
                 throw std::invalid_argument("The block size must divide the mesh evenly");
             }
-            nb[d] = mesh[d] / meshblock[d];
+            root_shape_[d] = mesh[d] / meshblock[d];
             length_[d] = xmax[d] - xmin[d];
             dx_root_[d] = length_[d] / mesh[d];
         }
 
+        if (!topology.fits(root_shape_)){
+            throw std::domain_error("The base blocks cannot fit properly in this topology");
+        }
+
         // Allocate all base oct-trees
-        roots_.resize(nb.data(), Dim);
+        roots_.resize(root_shape_.data(), Dim);
     }
 
     BlockForest(BlockForest&&) noexcept = default;
@@ -381,7 +387,7 @@ public:
     Purely geometric: it knows nothing of periodicity or any other boundary condition, so the leaf
     always contains the `x` that was given (up to roundoff, as the interior faces are computed).
     */
-    const BlockTree<T, Dim>* find_leaf(const std::array<T, Dim>& x) const {
+    const BlockTree<T, Dim>* find_leaf(std::array<T, Dim> x) const {
         std::array<size_t, Dim> block_idx{}; // root block containing x
         std::array<T, Dim> local{}; // x within that root block, normalized to [0, 1]
         for (size_t d = 0; d < Dim; ++d){
@@ -446,14 +452,20 @@ public:
         return dx_root_[d] / (uint64_t{1} << amr_level);
     }
 
+    std::array<size_t, Dim> root_blocks() const {
+        return root_shape_;
+    }
+
 private:
     std::array<T, Dim> x_low_{};
     std::array<T, Dim> x_high_{};
     std::array<T, Dim> length_{}; // caches x_high_ - x_low_
     std::array<T, Dim> dx_root_{}; // derived
     std::array<uint32_t, Dim> meshblock_{}; // e.g. 16 8 8
-protected:
+    std::array<size_t, Dim> root_shape_{}; // cached from roots_
     FArrayND<BlockTree<T, Dim>, Dim> roots_{};
+
+protected:
     // TODO: add boundary conditions
 };
 
@@ -461,12 +473,15 @@ protected:
  * @brief Const-only interface of an BlockForest
  * @note Thread-safe
  */
-template<typename T, size_t Dim>
-class StaticBlockForest : private BlockForest<T, Dim>{
-    using Base = BlockForest<T, Dim>;
-    static constexpr detail::Key<StaticBlockForest<T, Dim>> private_key{};
+template<typename T, typename Topo>
+class StaticBlockForest : private BlockForest<T, Topo>{
+    using Base = BlockForest<T, Topo>;
+    static constexpr detail::Key<StaticBlockForest<T, Topo>> private_key{};
 public:
-    StaticBlockForest(BlockForest<T, Dim>&& forest) : Base(std::move(forest)) {
+    static constexpr size_t Dim = Base::Dim;
+    static constexpr const Topo& topology = Base::topology;
+    
+    StaticBlockForest(BlockForest<T, Topo>&& forest) : Base(std::move(forest)) {
         int32_t id = 0;
 
         // Depth-first, carrying each block's integer index (at its own level) down the tree, so that every leaf
@@ -499,15 +514,17 @@ public:
         };
 
         // Roots in storage order (Fortran: first index fastest), for any Dim
-        for (size_t flat = 0; flat < this->roots_.size(); ++flat){
+        FViewND<BlockTree<T, Dim>, Dim> block_view = Base::roots();
+
+        for (size_t flat = 0; flat < this->roots().size(); ++flat){
             std::array<uint64_t, Dim> root_idx{};
             size_t rest = flat;
             for (size_t d = 0; d < Dim; ++d){
-                const size_t n = this->roots_.shape(d);
+                const size_t n = block_view.shape(d);
                 root_idx[d] = rest % n;
                 rest /= n;
             }
-            iter(iter, this->roots_.data()[flat], root_idx);
+            iter(iter, block_view[flat], root_idx);
         }
     }
 
