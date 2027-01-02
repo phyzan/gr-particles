@@ -255,11 +255,23 @@ struct CrossingOf<I, std::index_sequence<K...>, Types...>{
 
 
 /*
-The whole topology. `Types...` is the type of each direction, in order.
+The type of each direction, in order. An empty object, that passes them to the constructor of Topology.
+
+Crossing<I> describes what happens when direction I is crossed: it is a tuple of Dim - 1 maps, one for each OTHER
+direction, in increasing order.
+*/
+template<DirectionType... Types>
+struct topo_type{
+	template<size_t I>
+	using Crossing = typename detail::CrossingOf<I, std::make_index_sequence<sizeof...(Types) - 1>, Types...>::type;
+};
+
+
+/*
+The whole topology.
 
 To define one, derive a class whose constructor takes no arguments and is constexpr, like SphericalShell below.
-It passes one Crossing per direction. Crossing<I> describes what happens when direction I is crossed: it is a tuple of
-Dim - 1 maps, one for each OTHER direction, in increasing order.
+It passes the type of each direction as a topo_type, and then one Crossing per direction.
 Not every combination of maps is consistent. If it is not, the constructor throws, so a constexpr object does not compile.
 
 To use one:
@@ -285,26 +297,21 @@ To use one:
 The topology does not know the range of the coordinates, e.g. that theta goes from 0 to pi. Whoever sets the range
 must check that it matches.
 */
-template<DirectionType... Types>
+template<size_t N>
 class Topology{
 public:
-	static constexpr size_t Dim = sizeof...(Types);
+	static constexpr size_t Dim = N;
 	static_assert(Dim > 0, "A topology needs at least one direction");
 
-	static constexpr std::array<DirectionType, Dim> types{Types...};
-
-	template<size_t I>
-	using Crossing = typename detail::CrossingOf<I, std::make_index_sequence<Dim - 1>, Types...>::type;
-
 	/*
-	Takes Crossing<0>, Crossing<1>, ... or nothing, if crossing a direction never changes another one. Then every Split is
-	free, and every Bridge is simply periodic.
+	Takes the type of each direction, and then Crossing<0>, Crossing<1>, ... of that topo_type. The crossings can be left
+	out, if crossing a direction never changes another one. Then every Split is free, and every Bridge is simply periodic.
 	*/
-	template<typename... C>
-	requires (sizeof...(C) == Dim || sizeof...(C) == 0)
-	constexpr explicit Topology(const C&... crossings) {
+	template<DirectionType... Types, typename... C>
+	requires (sizeof...(Types) == Dim && (sizeof...(C) == Dim || sizeof...(C) == 0))
+	constexpr explicit Topology(topo_type<Types...> /**/, const C&... crossings) : types{Types...} {
 		[&]<size_t... I>(std::index_sequence<I...>){
-			(this->fill_table<I>(crossings), ...);
+			(this->fill_table<I, typename topo_type<Types...>::template Crossing<I>>(crossings), ...);
 		}(std::index_sequence_for<C...>{});
 
 		// If the compiler points here, the topology being defined is not consistent
@@ -395,8 +402,8 @@ private:
 	// The entries with crossed == affected are not used, and stay the identity.
 	using Table = std::array<std::array<std::array<FaceOperator, Dim>, 2>, Dim>;
 
-	template<size_t I>
-	constexpr void fill_table(const Crossing<I>& crossing) {
+	template<size_t I, typename Crossing>
+	constexpr void fill_table(const Crossing& crossing) {
 		[&]<size_t... K>(std::index_sequence<K...>){
 			((table_[I][0][detail::other_direction(I, K)] = std::get<K>(crossing).at(Side::Lower)), ...);
 			((table_[I][1][detail::other_direction(I, K)] = std::get<K>(crossing).at(Side::Upper)), ...);
@@ -512,6 +519,7 @@ private:
 		return true;
 	}
 
+	std::array<DirectionType, Dim> types;
 	Table table_{};
 
 	// After this many domain lengths, along any direction without free faces, everything repeats: the position and the signs.
@@ -527,20 +535,28 @@ namespace detail{
 // What happens to the azimuth phi at a free face of a Split direction: nothing is glued there
 inline constexpr AcrossSplitFace<DirectionType::Bridge> nothing{};
 
-// A Topology where all the directions have the same type. Never defined, only its return type is used
+// The topo_type where all the directions have the same type
 template<DirectionType Type, size_t... I>
-Topology<(static_cast<void>(I), Type)...> uniform(std::index_sequence<I...>);
+constexpr topo_type<(static_cast<void>(I), Type)...> uniform(std::index_sequence<I...> /**/){
+	return {};
+}
 
 } // namespace topo::detail
 
 
 // A box where nothing is glued: every face is free
 template<size_t Dim>
-using FreeBox = decltype(detail::uniform<DirectionType::Split>(std::make_index_sequence<Dim>{}));
+class FreeBox : public Topology<Dim>{
+public:
+	constexpr FreeBox() : Topology<Dim>(detail::uniform<DirectionType::Split>(std::make_index_sequence<Dim>{})) {}
+};
 
 // A box that is simply periodic in every direction. It has no free faces
 template<size_t Dim>
-using PeriodicBox = decltype(detail::uniform<DirectionType::Bridge>(std::make_index_sequence<Dim>{}));
+class PeriodicBox : public Topology<Dim>{
+public:
+	constexpr PeriodicBox() : Topology<Dim>(detail::uniform<DirectionType::Bridge>(std::make_index_sequence<Dim>{})) {}
+};
 
 
 /*
@@ -548,14 +564,15 @@ using PeriodicBox = decltype(detail::uniform<DirectionType::Bridge>(std::make_in
     r:   the centre at r_min, which must be r = 0. Free at r_max.
     phi: periodic, over the full circle.
 */
-class Disk : public Topology<DirectionType::Split, DirectionType::Bridge>{
-	using Base = Topology<DirectionType::Split, DirectionType::Bridge>;
+class Disk : public Topology<2>{
+	using Types = topo_type<DirectionType::Split, DirectionType::Bridge>;
 public:
-	constexpr Disk() : Base(
-		Crossing<0>{ // crossing r: phi changes at the centre
+	constexpr Disk() : Topology(
+		Types{},
+		Types::Crossing<0>{ // crossing r: phi changes at the centre
 			AcrossSplit<DirectionType::Bridge>{half_turn, detail::nothing}
 		},
-		Crossing<1>{} // crossing phi: simply periodic
+		Types::Crossing<1>{} // crossing phi: simply periodic
 	) {}
 };
 
@@ -566,16 +583,17 @@ public:
     phi: periodic, over the full circle.
     z:   free at both ends.
 */
-class Cylinder : public Topology<DirectionType::Split, DirectionType::Bridge, DirectionType::Split>{
-	using Base = Topology<DirectionType::Split, DirectionType::Bridge, DirectionType::Split>;
+class Cylinder : public Topology<3>{
+	using Types = topo_type<DirectionType::Split, DirectionType::Bridge, DirectionType::Split>;
 public:
-	constexpr Cylinder() : Base(
-		Crossing<0>{ // crossing r: phi changes at the axis, z does not
+	constexpr Cylinder() : Topology(
+		Types{},
+		Types::Crossing<0>{ // crossing r: phi changes at the axis, z does not
 			AcrossSplit<DirectionType::Bridge>{half_turn, detail::nothing},
 			AcrossSplit<DirectionType::Split>{}
 		},
-		Crossing<1>{}, // crossing phi: simply periodic
-		Crossing<2>{}  // crossing z: both faces are free
+		Types::Crossing<1>{}, // crossing phi: simply periodic
+		Types::Crossing<2>{}  // crossing z: both faces are free
 	) {}
 };
 
@@ -586,9 +604,10 @@ public:
     phi: periodic, over the full circle.
     z:   free at both ends.
 */
-class CylindricalShell : public Topology<DirectionType::Split, DirectionType::Bridge, DirectionType::Split>{
+class CylindricalShell : public Topology<3>{
+	using Types = topo_type<DirectionType::Split, DirectionType::Bridge, DirectionType::Split>;
 public:
-	constexpr CylindricalShell() = default;
+	constexpr CylindricalShell() : Topology(Types{}) {}
 };
 
 
@@ -597,14 +616,15 @@ public:
     theta: a pole at both ends, which must be 0 and pi.
     phi:   periodic, over the full circle.
 */
-class SphericalSurface : public Topology<DirectionType::Split, DirectionType::Bridge>{
-	using Base = Topology<DirectionType::Split, DirectionType::Bridge>;
+class SphericalSurface : public Topology<2>{
+	using Types = topo_type<DirectionType::Split, DirectionType::Bridge>;
 public:
-	constexpr SphericalSurface() : Base(
-		Crossing<0>{ // crossing theta: phi changes at both poles
+	constexpr SphericalSurface() : Topology(
+		Types{},
+		Types::Crossing<0>{ // crossing theta: phi changes at both poles
 			AcrossSplit<DirectionType::Bridge>{half_turn, half_turn}
 		},
-		Crossing<1>{} // crossing phi: simply periodic
+		Types::Crossing<1>{} // crossing phi: simply periodic
 	) {}
 };
 
@@ -615,16 +635,17 @@ public:
     theta: a pole at both ends, which must be 0 and pi.
     phi:   periodic, over the full circle.
 */
-class SphericalShell : public Topology<DirectionType::Split, DirectionType::Split, DirectionType::Bridge>{
-	using Base = Topology<DirectionType::Split, DirectionType::Split, DirectionType::Bridge>;
+class SphericalShell : public Topology<3>{
+	using Types = topo_type<DirectionType::Split, DirectionType::Split, DirectionType::Bridge>;
 public:
-	constexpr SphericalShell() : Base(
-		Crossing<0>{}, // crossing r: both faces are free
-		Crossing<1>{   // crossing theta: phi changes at both poles, r does not
+	constexpr SphericalShell() : Topology(
+		Types{},
+		Types::Crossing<0>{}, // crossing r: both faces are free
+		Types::Crossing<1>{   // crossing theta: phi changes at both poles, r does not
 			AcrossSplit<DirectionType::Split>{},
 			AcrossSplit<DirectionType::Bridge>{half_turn, half_turn}
 		},
-		Crossing<2>{} // crossing phi: simply periodic
+		Types::Crossing<2>{} // crossing phi: simply periodic
 	) {}
 };
 
